@@ -54,6 +54,9 @@ class ReminderPresentationOwner(firstNotificationId: Int = FIRST_NOTIFICATION_ID
     @Synchronized
     fun isActive(eventId: Long): Boolean = eventId in active
 
+    @Synchronized
+    fun hasActiveEvents(): Boolean = active.isNotEmpty()
+
     private companion object {
         const val FIRST_NOTIFICATION_ID = 10_000
     }

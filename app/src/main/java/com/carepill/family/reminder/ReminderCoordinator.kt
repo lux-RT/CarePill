@@ -12,7 +12,6 @@ import com.carepill.family.data.CarePillRepository
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -44,6 +43,16 @@ object ReminderPresentationPolicy {
         result is ApplyResult.Applied &&
             result.event.status == DoseStatus.RINGING &&
             permission.blockingReason() == null
+
+    fun shouldStopFor(action: DoseAction, result: ApplyResult): Boolean {
+        val event = (result as? ApplyResult.Applied)?.event ?: return false
+        return when (action) {
+            DoseAction.Take -> event.status == DoseStatus.TAKEN
+            DoseAction.Expire -> event.status == DoseStatus.MISSED
+            is DoseAction.Snooze -> event.status in setOf(DoseStatus.SNOOZED, DoseStatus.UNABLE_TO_NOTIFY)
+            else -> false
+        }
+    }
 }
 
 class DefaultReminderCoordinator(
@@ -52,7 +61,7 @@ class DefaultReminderCoordinator(
     private val stateMachine: ReminderStateMachine,
     private val scheduler: AlarmScheduler,
 ) : ReminderCoordinator {
-    private val eventActionLocks = ConcurrentHashMap<Long, Mutex>()
+    private val eventActionLocks = Array(EVENT_LOCK_STRIPES) { Mutex() }
     override suspend fun reconcilePlan(planId: Long, now: Instant, zoneId: ZoneId) {
         val pending = repository.pendingEvents(planId)
         for (event in pending) {
@@ -74,7 +83,7 @@ class DefaultReminderCoordinator(
     }
 
     override suspend fun apply(eventId: Long, action: DoseAction, now: Instant, zoneId: ZoneId): ApplyResult =
-        eventActionLocks.computeIfAbsent(eventId) { Mutex() }.withLock {
+        eventActionLock(eventId).withLock {
             val event = repository.event(eventId) ?: return@withLock ApplyResult.Missing
             val transition = stateMachine.transition(event, action, now)
             if (transition.event == event) return@withLock ApplyResult.Ignored(event)
@@ -206,6 +215,12 @@ class DefaultReminderCoordinator(
     }
 
     private companion object {
+        const val EVENT_LOCK_STRIPES = 64
         val REPLACEABLE_STATUSES = setOf(DoseStatus.SCHEDULED, DoseStatus.SNOOZED)
+    }
+
+    private fun eventActionLock(eventId: Long): Mutex {
+        val mixed = eventId xor (eventId ushr 32)
+        return eventActionLocks[((mixed and Long.MAX_VALUE) % eventActionLocks.size).toInt()]
     }
 }

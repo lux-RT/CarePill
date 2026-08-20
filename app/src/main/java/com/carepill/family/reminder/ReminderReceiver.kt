@@ -43,17 +43,24 @@ class ReminderReceiver : BroadcastReceiver() {
                         }
                     }
                     ReminderPendingIntents.ACTION_EXPIRE -> {
-                        coordinator.apply(eventId, DoseAction.Expire, now, zone)
-                        stopPresentation(appContext, eventId)
+                        val result = coordinator.apply(eventId, DoseAction.Expire, now, zone)
+                        if (ReminderPresentationPolicy.shouldStopFor(DoseAction.Expire, result)) {
+                            stopPresentation(appContext, eventId)
+                        }
                     }
                     ReminderPendingIntents.ACTION_TAKE -> {
-                        coordinator.apply(eventId, DoseAction.Take, now, zone)
-                        stopPresentation(appContext, eventId)
+                        val result = coordinator.apply(eventId, DoseAction.Take, now, zone)
+                        if (ReminderPresentationPolicy.shouldStopFor(DoseAction.Take, result)) {
+                            stopPresentation(appContext, eventId)
+                        }
                     }
                     ReminderPendingIntents.ACTION_SNOOZE -> {
                         val minutes = intent.getIntExtra(ReminderPendingIntents.EXTRA_SNOOZE_MINUTES, 0)
-                        coordinator.apply(eventId, DoseAction.Snooze(minutes), now, zone)
-                        stopPresentation(appContext, eventId)
+                        val action = DoseAction.Snooze(minutes)
+                        val result = coordinator.apply(eventId, action, now, zone)
+                        if (ReminderPresentationPolicy.shouldStopFor(action, result)) {
+                            stopPresentation(appContext, eventId)
+                        }
                     }
                 }
             } catch (error: Exception) {

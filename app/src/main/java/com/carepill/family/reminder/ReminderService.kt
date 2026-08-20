@@ -65,13 +65,18 @@ class ReminderService : Service() {
 
     private fun stopEvent(eventId: Long, startId: Int) {
         val ownership = presentationOwner.stop(eventId)
+        if (ownership.notificationId == null) {
+            if (!presentationOwner.hasActiveEvents()) stopSelf(startId)
+            ReminderWakeLocks.releaseFor(eventId)
+            return
+        }
         val nextEvent = ownership.nextForegroundEventId
         val nextNotification = ownership.nextForegroundNotificationId
         if (ownership.wasForeground && nextEvent != null && nextNotification != null) {
             notifications.cancelPosted(nextEvent, nextNotification)
             startForeground(nextEvent, nextNotification)
         }
-        ownership.notificationId?.let { notifications.cancel(eventId, it) }
+        notifications.cancel(eventId, ownership.notificationId)
         if (ownership.stopsSound) {
             sound.stop()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) stopForeground(STOP_FOREGROUND_REMOVE) else @Suppress("DEPRECATION") stopForeground(true)
@@ -101,6 +106,7 @@ class ReminderService : Service() {
         }
 
         fun stop(context: Context, eventId: Long) {
+            if (!presentationOwner.isActive(eventId)) return
             context.startForegroundService(
                 Intent(context, ReminderService::class.java)
                     .setAction(ACTION_STOP)

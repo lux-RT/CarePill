@@ -40,3 +40,16 @@
 - Focused GREEN: `./gradlew testDebugUnitTest --tests '*ReminderCoordinatorTest' --tests '*PermissionHealthTest' --tests '*ReminderPresentationOwnershipTest' --tests '*AlarmPlaybackOwnerTest'`.
 - Clean full verification passed: `./gradlew clean testDebugUnitTest lintDebug assembleDebug assembleAndroidTest assembleRelease`.
 - Release merged-manifest check confirmed no INTERNET and retained the required permissions, receivers, and special-use foreground service. Debug APK contains the alarm/icon resources; test APK contains `assets/com.carepill.family.data.local.CarePillDatabase/1.json`.
+
+## Fix round 2
+
+- `ReminderReceiver` now sends a presentation-stop request only after a successful, relevant TAKE, EXPIRE, or SNOOZE transition. Stale/missing actions no longer create a foreground-service STOP command.
+- `ReminderService.stop` additionally checks process-local active ownership before starting the service. A queued STOP that reaches the service after ownership has disappeared immediately calls `stopSelf`; if another event remains active, it is left untouched.
+- Replaced the unbounded event-ID-to-mutex map with 64 deterministic mutex stripes. The same event always maps to the same mutex while memory remains constant; independent events do not share a global lock.
+- Added regressions for TAKE followed by stale EXPIRE/SNOOZE and for stopping one active event while another remains owned.
+
+### Fix round 2 verification
+
+- RED captured: focused ownership tests failed on the missing stop-gating policy.
+- Focused GREEN: `./gradlew testDebugUnitTest --tests '*ReminderPresentationOwnershipTest' --tests '*ReminderCoordinatorTest'`.
+- Full verification passed: `./gradlew testDebugUnitTest lintDebug assembleDebug assembleAndroidTest assembleRelease`.
