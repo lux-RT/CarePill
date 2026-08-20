@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import com.carepill.family.app.CarePillApplication
 
 class ReminderService : Service() {
     private lateinit var notifications: NotificationController
@@ -13,7 +14,7 @@ class ReminderService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        notifications = NotificationController(this)
+        notifications = (application as CarePillApplication).container.notificationController
         sound = AlarmSoundPlayer(this) { stopSoundOnly() }
     }
 

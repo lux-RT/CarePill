@@ -1,0 +1,35 @@
+package com.carepill.family.app
+
+sealed interface Destination {
+    val route: String
+    val label: String
+    val hidesBottomBar: Boolean
+
+    data object Home : Destination {
+        override val route = "home"
+        override val label = "首页"
+        override val hidesBottomBar = false
+    }
+
+    data object Records : Destination {
+        override val route = "records"
+        override val label = "记录"
+        override val hidesBottomBar = false
+    }
+
+    data object Settings : Destination {
+        override val route = "settings"
+        override val label = "设置"
+        override val hidesBottomBar = false
+    }
+
+    data class PlanEditor(val planId: Long? = null) : Destination {
+        override val route = planId?.let { "plan_editor?planId=$it" } ?: "plan_editor"
+        override val label = "编辑计划"
+        override val hidesBottomBar = true
+
+        companion object {
+            const val routePattern = "plan_editor?planId={planId}"
+        }
+    }
+}
