@@ -1,2 +1,6 @@
 .superpowers/
 .worktrees/
+/.gradle/
+/build/
+/app/build/
+/local.properties
