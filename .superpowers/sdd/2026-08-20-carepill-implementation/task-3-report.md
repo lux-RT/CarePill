@@ -42,3 +42,29 @@
 ## Concerns
 
 - Runtime Room behavior is compile/package-verified only because no Android device/emulator was connected. The focused `CarePillDatabaseTest` and `MigrationTest` must be run on a device or emulator before release.
+
+## Fix round 1: package the schema for MigrationTestHelper
+
+### Root cause
+
+`ksp { arg("room.schemaLocation", "$projectDir/schemas") }` exports the v1 JSON to the source tree, but it does not make that directory an `androidTest` asset source. `MigrationTestHelper` resolves the schema through instrumentation assets, so the test APK must contain `assets/com.carepill.family.data.local.CarePillDatabase/1.json`.
+
+### RED/GREEN evidence
+
+1. RED — inspected the pre-fix APK produced from `163c233` with `unzip -l app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk`.
+   - The exact target asset was absent. The check printed `RED: schema asset is absent from the existing androidTest APK`.
+2. GREEN — added only `getByName("androidTest").assets.directories.add("schemas")` to `android.sourceSets`, then ran `ANDROID_HOME=/Users/lh/Library/Android/sdk ./gradlew assembleDebugAndroidTest`.
+   - `BUILD SUCCESSFUL`.
+   - `unzip -l app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk` now contains `assets/com.carepill.family.data.local.CarePillDatabase/1.json`.
+3. Configuration API correction — the initial refactor used `file("schemas")`; AGP 9 rejected it because `directories.add` requires a `String`. Replacing that argument with the literal `"schemas"` restored successful packaging without the deprecated `srcDir` API.
+
+### Verification
+
+- `ANDROID_HOME=/Users/lh/Library/Android/sdk ./gradlew testDebugUnitTest lintDebug assembleDebug assembleDebugAndroidTest`: completed successfully.
+- v1 schema existence/table check with `jq`: `true`.
+- APK inspection found the exact migration schema asset at `assets/com.carepill.family.data.local.CarePillDatabase/1.json`.
+- `git diff --check`: exit code 0 with no output.
+
+### Concerns
+
+- No device or emulator is available, so this fixes and proves asset packaging only; the on-device `MigrationTest` remains unexecuted.
