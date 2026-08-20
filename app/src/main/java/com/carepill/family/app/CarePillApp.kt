@@ -1,5 +1,8 @@
 package com.carepill.family.app
 
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -25,6 +29,9 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.carepill.family.feature.home.HomeScreen
+import com.carepill.family.feature.home.HomeViewModel
+import com.carepill.family.reminder.PermissionSnapshot
 import com.carepill.family.feature.plan.PlanEditorScreen
 import com.carepill.family.feature.plan.PlanEditorViewModel
 
@@ -38,6 +45,7 @@ fun CarePillApp(container: AppContainer) {
 
 @Composable
 private fun CarePillNavHost(navController: NavHostController, container: AppContainer) {
+    val context = LocalContext.current
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val bottomDestinations = remember {
@@ -80,7 +88,31 @@ private fun CarePillNavHost(navController: NavHostController, container: AppCont
             modifier = Modifier.padding(innerPadding),
         ) {
             composable(Destination.Home.route) {
-                PlaceholderScreen("首页")
+                val homeViewModel: HomeViewModel = viewModel(
+                    key = "home",
+                    factory = object : ViewModelProvider.Factory {
+                        @Suppress("UNCHECKED_CAST")
+                        override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T =
+                            HomeViewModel(
+                                repository = container.repository,
+                                coordinator = container.reminderCoordinator,
+                                permissionSnapshotProvider = { PermissionSnapshot.from(context) },
+                            ) as T
+                    },
+                )
+                HomeScreen(
+                    viewModel = homeViewModel,
+                    onAddClick = { navController.navigate(Destination.PlanEditor().route) },
+                    onEditClick = { planId -> navController.navigate(Destination.PlanEditor(planId).route) },
+                    onPermissionSettings = {
+                        context.startActivity(
+                            Intent(
+                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.parse("package:${context.packageName}"),
+                            ),
+                        )
+                    },
+                )
             }
             composable(Destination.Records.route) {
                 PlaceholderScreen("服药记录")
