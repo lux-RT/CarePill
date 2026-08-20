@@ -1,0 +1,192 @@
+package com.carepill.family.reminder
+
+import com.carepill.family.core.model.DoseEvent
+import com.carepill.family.core.model.DoseStatus
+import com.carepill.family.core.model.MedicationPlan
+import com.carepill.family.core.model.ReminderTimeSlot
+import com.carepill.family.core.schedule.CoordinatorEffect
+import com.carepill.family.core.schedule.DoseAction
+import com.carepill.family.core.schedule.ReminderStateMachine
+import com.carepill.family.core.schedule.ScheduleCalculator
+import com.carepill.family.data.CarePillRepository
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+enum class ReconcileCause {
+    PLAN_CHANGED,
+    BOOT,
+    TIME_CHANGED,
+    TIMEZONE_CHANGED,
+    EXACT_ALARM_GRANTED,
+    RESTORE,
+}
+
+interface ReminderCoordinator {
+    suspend fun reconcilePlan(planId: Long, now: Instant, zoneId: ZoneId)
+    suspend fun apply(eventId: Long, action: DoseAction, now: Instant, zoneId: ZoneId)
+    suspend fun pauseToday(planId: Long, date: LocalDate, now: Instant, zoneId: ZoneId)
+    suspend fun resumeToday(planId: Long, now: Instant, zoneId: ZoneId)
+    suspend fun reconcileAll(now: Instant, zoneId: ZoneId, cause: ReconcileCause)
+}
+
+class DefaultReminderCoordinator(
+    private val repository: CarePillRepository,
+    private val calculator: ScheduleCalculator,
+    private val stateMachine: ReminderStateMachine,
+    private val scheduler: AlarmScheduler,
+) : ReminderCoordinator {
+    override suspend fun reconcilePlan(planId: Long, now: Instant, zoneId: ZoneId) {
+        val pending = repository.pendingEvents(planId)
+        for (event in pending) {
+            if (event.status in REPLACEABLE_STATUSES) cancelAlarms(event)
+        }
+
+        val plan = repository.plan(planId)
+        if (plan == null) {
+            repository.replacePendingEvents(planId, emptyList())
+            return
+        }
+
+        val events = repository.reminderTimeSlots(planId).mapNotNull { slot ->
+            nextEvent(plan, slot, now, zoneId)
+        }
+        repository.replacePendingEvents(planId, events).forEach { event ->
+            scheduleAlert(event, event.scheduledAt, now, zoneId)
+        }
+    }
+
+    override suspend fun apply(eventId: Long, action: DoseAction, now: Instant, zoneId: ZoneId) {
+        val event = repository.event(eventId) ?: return
+        val transition = stateMachine.transition(event, action, now)
+        if (transition.event == event) return
+
+        repository.saveEvent(transition.event)
+        executeEffects(transition.event, transition.effects, now, zoneId)
+    }
+
+    override suspend fun pauseToday(planId: Long, date: LocalDate, now: Instant, zoneId: ZoneId) {
+        repository.setPausedDate(planId, date)
+        repository.pendingEvents(planId)
+            .filter { it.status in REPLACEABLE_STATUSES }
+            .forEach { event ->
+                val transition = stateMachine.transition(event, DoseAction.PauseToday, now)
+                if (transition.event != event) {
+                    repository.saveEvent(transition.event)
+                    executeEffects(transition.event, transition.effects, now, zoneId, ensureNextOccurrence = false)
+                }
+            }
+        reconcilePlan(planId, now, zoneId)
+    }
+
+    override suspend fun resumeToday(planId: Long, now: Instant, zoneId: ZoneId) {
+        repository.setPausedDate(planId, null)
+        reconcilePlan(planId, now, zoneId)
+    }
+
+    override suspend fun reconcileAll(now: Instant, zoneId: ZoneId, cause: ReconcileCause) {
+        repository.activePlans().sortedBy { it.id }.forEach { plan ->
+            reconcilePlan(plan.id, now, zoneId)
+        }
+    }
+
+    private suspend fun executeEffects(
+        event: DoseEvent,
+        effects: List<CoordinatorEffect>,
+        now: Instant,
+        zoneId: ZoneId,
+        ensureNextOccurrence: Boolean = true,
+    ) {
+        for (effect in effects) {
+            when (effect) {
+                is CoordinatorEffect.ScheduleAlert -> {
+                    if (!scheduleAlert(event, effect.at, now, zoneId)) return
+                }
+                is CoordinatorEffect.ScheduleExpiry -> {
+                    if (!scheduleExpiry(event, effect.at, now, zoneId)) return
+                }
+                CoordinatorEffect.CancelAlert -> scheduler.cancelAlert(event.id)
+                CoordinatorEffect.CancelExpiry -> scheduler.cancelExpiry(event.id)
+                CoordinatorEffect.StopPresentation -> Unit
+                CoordinatorEffect.EnsureNextOccurrence -> if (ensureNextOccurrence) {
+                    event.planId?.let { reconcilePlan(it, now, zoneId) }
+                }
+            }
+        }
+    }
+
+    private suspend fun scheduleAlert(event: DoseEvent, at: Instant, now: Instant, zoneId: ZoneId): Boolean =
+        when (val result = scheduler.scheduleAlert(event.id, at)) {
+            ScheduleResult.Scheduled -> true
+            is ScheduleResult.Unavailable -> {
+                recordUnavailable(event, result.reason, now, zoneId)
+                false
+            }
+        }
+
+    private suspend fun scheduleExpiry(event: DoseEvent, at: Instant, now: Instant, zoneId: ZoneId): Boolean =
+        when (val result = scheduler.scheduleExpiry(event.id, at)) {
+            ScheduleResult.Scheduled -> true
+            is ScheduleResult.Unavailable -> {
+                recordUnavailable(event, result.reason, now, zoneId)
+                false
+            }
+        }
+
+    private suspend fun recordUnavailable(
+        event: DoseEvent,
+        reason: com.carepill.family.core.model.UnableReason,
+        now: Instant,
+        zoneId: ZoneId,
+    ) {
+        val transition = stateMachine.transition(event, DoseAction.Unable(reason), now)
+        if (transition.event == event) return
+
+        repository.saveEvent(transition.event)
+        executeEffects(transition.event, transition.effects, now, zoneId, ensureNextOccurrence = false)
+        val planId = transition.event.planId ?: return
+        val plan = repository.plan(planId) ?: return
+        val slot = transition.event.reminderTimeId?.let { id ->
+            repository.reminderTimeSlots(planId).firstOrNull { it.id == id }
+        } ?: return
+        nextEvent(plan, slot, event.scheduledAt, zoneId)?.let { next -> repository.saveEvent(next) }
+    }
+
+    private suspend fun cancelAlarms(event: DoseEvent) {
+        scheduler.cancelAlert(event.id)
+        scheduler.cancelExpiry(event.id)
+    }
+
+    private fun nextEvent(
+        plan: MedicationPlan,
+        slot: ReminderTimeSlot,
+        after: Instant,
+        zoneId: ZoneId,
+    ): DoseEvent? = calculator.nextOccurrence(
+        plan.copy(times = listOf(slot.time)),
+        after,
+        zoneId,
+        plan.pausedDate,
+    )?.let { scheduledAt ->
+        DoseEvent(
+            id = 0,
+            planId = plan.id,
+            reminderTimeId = slot.id,
+            scheduledAt = scheduledAt,
+            lastAlertedAt = null,
+            status = DoseStatus.SCHEDULED,
+            snoozedUntil = null,
+            confirmedAt = null,
+            manuallyRecordedAt = null,
+            unableReason = null,
+            memberNameSnapshot = plan.memberName,
+            medicineNameSnapshot = plan.medicineName,
+            dosageSnapshot = plan.dosage,
+            noteSnapshot = plan.note,
+        )
+    }
+
+    private companion object {
+        val REPLACEABLE_STATUSES = setOf(DoseStatus.SCHEDULED, DoseStatus.SNOOZED)
+    }
+}
