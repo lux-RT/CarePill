@@ -112,5 +112,6 @@ data class DoseEventEntity(
 
 data class PlanWithTimes(
     @Embedded val plan: MedicationPlanEntity,
+    @Relation(parentColumn = "memberId", entityColumn = "id") val member: MemberEntity,
     @Relation(parentColumn = "id", entityColumn = "planId") val times: List<ReminderTimeEntity>,
 )

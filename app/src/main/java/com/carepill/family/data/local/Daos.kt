@@ -40,6 +40,10 @@ abstract class PlanDao {
     @Query("SELECT * FROM medication_plans WHERE id = :id")
     abstract suspend fun getWithTimes(id: Long): PlanWithTimes?
 
+    @Transaction
+    @Query("SELECT * FROM medication_plans WHERE archivedAt IS NULL ORDER BY createdAt ASC, id ASC")
+    abstract suspend fun activeWithTimes(): List<PlanWithTimes>
+
     @Query("SELECT * FROM medication_plans WHERE archivedAt IS NULL ORDER BY createdAt ASC, id ASC")
     abstract suspend fun active(): List<MedicationPlanEntity>
 
