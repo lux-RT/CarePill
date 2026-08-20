@@ -47,3 +47,39 @@
 
 - Runtime Room behavior for the new repository test still requires one focused run on an Android emulator or device.
 - Existing lint warnings concern deliberately pinned SDK/tool/dependency versions and the pre-existing missing app icon; they are out of Task 4 scope.
+
+## Fix round 1: repository reconciliation contract
+
+### Root cause and scope
+
+- `ScheduleCalculator.nextOccurrence` intentionally requires `candidate > after`, but the repository instrumentation test used `after` at exactly local 08:00 and expected the 08:00 occurrence.
+- `CarePillRepository` exposed only plan-level `LocalTime` values. It did not expose persisted `reminder_times.id` values, and it had no atomic way to remove obsolete untriggered events before storing a plan's newly reconciled events.
+
+### TDD evidence
+
+1. RED — `./gradlew assembleDebugAndroidTest`
+   - Failed at `:app:compileDebugAndroidTestKotlin` with unresolved `ReminderTimeSlot`, `reminderTimeSlots`, and `replacePendingEvents`. Exit code: 1.
+2. GREEN compile/package — `./gradlew assembleDebugAndroidTest`
+   - `BUILD SUCCESSFUL` after adding the stable slot value and transactional replacement implementation. The first GREEN compile exposed an invalid suspend function reference in the DAO; replacing it with the equivalent inline lambda restored compilation before the successful run.
+
+### Implementation
+
+- The 08:00 home test now queries one minute before 08:00, consistent with strict-after schedule semantics.
+- `ReminderTimeSlot(id, planId, time)` and `reminderTimeSlots(planId)` provide Task 5 the stored identity required by alarm/event ownership.
+- `replacePendingEvents(planId, events)` runs in a Room transaction. It accepts only unsaved `SCHEDULED` events owned by the plan, requires each to carry a unique non-null stored reminder-time ID, deletes only old `SCHEDULED`/`SNOOZED` events, then returns the newly persisted events with generated IDs.
+- `RINGING` and every final status are retained. The caller's documented responsibility is to cancel old `SCHEDULED`/`SNOOZED` alarms before calling the replacement method.
+- Integration coverage compiles for plan-time edits that replace old pending events, preserve ringing/final history, retain stable new reminder-time IDs, and prevent duplicates across repeated replacement calls.
+
+### Verification
+
+- `./gradlew clean && ./gradlew testDebugUnitTest lintDebug assembleDebug assembleDebugAndroidTest`: `BUILD SUCCESSFUL`.
+  - JVM XML: 21 tests, 0 failures, 0 errors.
+  - Lint: 0 errors, 12 existing warnings.
+- Schema check with `jq`: `true`; no Room schema changed because this fix adds DAO queries/transactions only.
+- Packaged instrumentation APK contains `assets/com.carepill.family.data.local.CarePillDatabase/1.json`.
+- `git diff --check`: exit code 0 with no output.
+
+### Concerns
+
+- `adb` is unavailable on this host, so the updated Room integration tests were compiled and packaged but not executed on a device or emulator.
+- Task 9 owns home-clock refresh; this fix deliberately leaves `observeHome(now, zoneId)` unchanged.

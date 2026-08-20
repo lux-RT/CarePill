@@ -1,10 +1,12 @@
 package com.carepill.family.data
 
+import androidx.room.withTransaction
 import com.carepill.family.core.model.DoseEvent
 import com.carepill.family.core.model.HomePlan
 import com.carepill.family.core.model.InstantRange
 import com.carepill.family.core.model.MedicationPlan
 import com.carepill.family.core.model.PlanDraft
+import com.carepill.family.core.model.ReminderTimeSlot
 import com.carepill.family.core.schedule.DefaultScheduleCalculator
 import com.carepill.family.core.schedule.PlanValidator
 import com.carepill.family.core.schedule.ScheduleCalculator
@@ -12,6 +14,7 @@ import com.carepill.family.data.local.CarePillDatabase
 import com.carepill.family.data.local.DoseEventEntity
 import com.carepill.family.data.local.MedicationPlanEntity
 import com.carepill.family.data.local.PlanWithTimes
+import com.carepill.family.data.local.ReminderTimeEntity
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -95,6 +98,20 @@ class RoomCarePillRepository(
 
     override suspend fun pendingEvents(planId: Long): List<DoseEvent> =
         database.doseEventDao().pendingForPlan(planId).map(DoseEventEntity::toModel)
+
+    override suspend fun reminderTimeSlots(planId: Long): List<ReminderTimeSlot> =
+        database.reminderTimeDao().forPlan(planId).map(ReminderTimeEntity::toSlot)
+
+    override suspend fun replacePendingEvents(planId: Long, events: List<DoseEvent>): List<DoseEvent> =
+        database.withTransaction {
+            val slotIds = database.reminderTimeDao().forPlan(planId).mapTo(mutableSetOf()) { it.id }
+            require(events.all { it.id == 0L && it.planId == planId && it.status == com.carepill.family.core.model.DoseStatus.SCHEDULED })
+            require(events.all { it.reminderTimeId in slotIds })
+            require(events.map { it.reminderTimeId }.distinct().size == events.size)
+
+            val ids = database.doseEventDao().replacePendingForPlan(planId, events.map(DoseEvent::toEntity))
+            events.zip(ids) { event, id -> event.copy(id = id) }
+        }
 }
 
 private fun PlanWithTimes.toModel() = MedicationPlan(
@@ -145,6 +162,12 @@ private fun DoseEvent.toEntity() = DoseEventEntity(
     medicineNameSnapshot = medicineNameSnapshot,
     dosageSnapshot = dosageSnapshot,
     noteSnapshot = noteSnapshot,
+)
+
+private fun ReminderTimeEntity.toSlot() = ReminderTimeSlot(
+    id = id,
+    planId = planId,
+    time = LocalTime.of(hour, minute),
 )
 
 private fun Set<DayOfWeek>.toWeekDayMask(): Int = fold(0) { mask, day ->

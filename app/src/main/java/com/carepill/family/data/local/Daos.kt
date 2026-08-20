@@ -93,7 +93,7 @@ interface ReminderTimeDao {
 }
 
 @Dao
-interface DoseEventDao {
+abstract class DoseEventDao {
     @Query(
         """
         SELECT dose_events.*
@@ -105,19 +105,19 @@ interface DoseEventDao {
         ORDER BY dose_events.scheduledAt DESC, dose_events.id DESC
         """,
     )
-    fun observeByMonth(start: Instant, end: Instant, memberId: Long?): Flow<List<DoseEventEntity>>
+    abstract fun observeByMonth(start: Instant, end: Instant, memberId: Long?): Flow<List<DoseEventEntity>>
 
     @Query("SELECT * FROM dose_events WHERE id = :id")
-    suspend fun get(id: Long): DoseEventEntity?
+    abstract suspend fun get(id: Long): DoseEventEntity?
 
     @Query("SELECT * FROM dose_events ORDER BY scheduledAt ASC, id ASC")
-    suspend fun all(): List<DoseEventEntity>
+    abstract suspend fun all(): List<DoseEventEntity>
 
     @Insert
-    suspend fun insert(entity: DoseEventEntity): Long
+    abstract suspend fun insert(entity: DoseEventEntity): Long
 
     @Update
-    suspend fun update(entity: DoseEventEntity)
+    abstract suspend fun update(entity: DoseEventEntity)
 
     @Query(
         """
@@ -127,5 +127,16 @@ interface DoseEventDao {
         ORDER BY scheduledAt ASC, id ASC
         """,
     )
-    suspend fun pendingForPlan(planId: Long): List<DoseEventEntity>
+    abstract suspend fun pendingForPlan(planId: Long): List<DoseEventEntity>
+
+    @Query(
+        "DELETE FROM dose_events WHERE planId = :planId AND status IN ('SCHEDULED', 'SNOOZED')",
+    )
+    protected abstract suspend fun deleteReplaceablePendingForPlan(planId: Long)
+
+    @Transaction
+    open suspend fun replacePendingForPlan(planId: Long, events: List<DoseEventEntity>): List<Long> {
+        deleteReplaceablePendingForPlan(planId)
+        return events.map { insert(it) }
+    }
 }

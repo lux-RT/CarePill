@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -58,7 +59,7 @@ class RoomCarePillRepositoryTest {
         )
 
         val plan = repository.plan(planId)!!
-        val home = repository.observeHome(now, zone).first().single()
+        val home = repository.observeHome(now.minusSeconds(60), zone).first().single()
 
         assertEquals(listOf(LocalTime.of(8, 0), LocalTime.of(20, 0)), plan.times)
         assertEquals(setOf(DayOfWeek.THURSDAY, DayOfWeek.SATURDAY), plan.weekDays)
@@ -84,6 +85,57 @@ class RoomCarePillRepositoryTest {
         assertEquals("阿司匹林", records.single { it.status == DoseStatus.SCHEDULED }.medicineNameSnapshot)
         assertEquals(listOf(DoseStatus.SCHEDULED), repository.pendingEvents(planId).map { it.status })
         assertTrue(repository.activePlans().isEmpty())
+    }
+
+    @Test
+    fun replacing_pending_events_after_plan_edit_retires_only_replaceable_events() = runTest {
+        val memberId = database.memberDao().insert(MemberEntity(name = "妈妈"))
+        val planId = repository.savePlan(null, draft(memberId).copy(times = listOf(LocalTime.of(8, 0), LocalTime.of(20, 0))))
+        val oldSlots = repository.reminderTimeSlots(planId)
+        val oldPending = repository.replacePendingEvents(
+            planId,
+            oldSlots.map { slot -> event(planId, DoseStatus.SCHEDULED).copy(reminderTimeId = slot.id) },
+        )
+        val ringingId = repository.saveEvent(
+            event(planId, DoseStatus.RINGING).copy(reminderTimeId = oldSlots.first().id),
+        )
+        val finalId = repository.saveEvent(
+            event(planId, DoseStatus.TAKEN).copy(reminderTimeId = oldSlots.first().id),
+        )
+
+        repository.savePlan(planId, draft(memberId).copy(times = listOf(LocalTime.of(9, 0))))
+        val newSlot = repository.reminderTimeSlots(planId).single()
+        val replacement = repository.replacePendingEvents(
+            planId,
+            listOf(event(planId, DoseStatus.SCHEDULED).copy(reminderTimeId = newSlot.id)),
+        )
+
+        assertTrue(oldPending.all { repository.event(it.id) == null })
+        assertEquals(DoseStatus.RINGING, repository.event(ringingId)!!.status)
+        assertEquals(DoseStatus.TAKEN, repository.event(finalId)!!.status)
+        assertEquals(
+            listOf(newSlot.id),
+            repository.pendingEvents(planId)
+                .filter { it.status == DoseStatus.SCHEDULED }
+                .map { it.reminderTimeId },
+        )
+        assertEquals(newSlot.id, replacement.single().reminderTimeId)
+    }
+
+    @Test
+    fun repeated_pending_replacement_keeps_one_event_per_reminder_time_with_stable_identity() = runTest {
+        val memberId = database.memberDao().insert(MemberEntity(name = "爸爸"))
+        val planId = repository.savePlan(null, draft(memberId))
+        val slot = repository.reminderTimeSlots(planId).single()
+        val input = event(planId, DoseStatus.SCHEDULED).copy(reminderTimeId = slot.id)
+
+        val first = repository.replacePendingEvents(planId, listOf(input)).single()
+        val second = repository.replacePendingEvents(planId, listOf(input)).single()
+
+        assertNotEquals(first.id, second.id)
+        assertNull(repository.event(first.id))
+        assertEquals(slot.id, repository.event(second.id)!!.reminderTimeId)
+        assertEquals(listOf(second.id), repository.pendingEvents(planId).map { it.id })
     }
 
     private fun draft(memberId: Long) = PlanDraft(

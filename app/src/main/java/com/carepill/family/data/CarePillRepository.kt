@@ -5,6 +5,7 @@ import com.carepill.family.core.model.HomePlan
 import com.carepill.family.core.model.InstantRange
 import com.carepill.family.core.model.MedicationPlan
 import com.carepill.family.core.model.PlanDraft
+import com.carepill.family.core.model.ReminderTimeSlot
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -21,4 +22,12 @@ interface CarePillRepository {
     suspend fun event(eventId: Long): DoseEvent?
     suspend fun saveEvent(event: DoseEvent): Long
     suspend fun pendingEvents(planId: Long): List<DoseEvent>
+    suspend fun reminderTimeSlots(planId: Long): List<ReminderTimeSlot>
+
+    /**
+     * Replaces only SCHEDULED and SNOOZED events after their alarms have been cancelled.
+     * RINGING and final events remain as history. New events must be unsaved SCHEDULED events
+     * with one non-null reminder-time ID per stored slot.
+     */
+    suspend fun replacePendingEvents(planId: Long, events: List<DoseEvent>): List<DoseEvent>
 }

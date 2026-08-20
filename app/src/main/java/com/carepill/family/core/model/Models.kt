@@ -71,6 +71,8 @@ data class DoseEvent(
 
 data class HomePlan(val plan: MedicationPlan, val nextAt: Instant?)
 
+data class ReminderTimeSlot(val id: Long, val planId: Long, val time: LocalTime)
+
 data class InstantRange(val startInclusive: Instant, val endExclusive: Instant)
 
 data class PlanValidation(val normalized: PlanDraft, val errors: Map<String, String>) {
