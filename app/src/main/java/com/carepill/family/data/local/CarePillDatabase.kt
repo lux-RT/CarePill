@@ -1,6 +1,7 @@
 package com.carepill.family.data.local
 
 import androidx.room.Database
+import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 
@@ -15,4 +16,12 @@ abstract class CarePillDatabase : RoomDatabase() {
     abstract fun planDao(): PlanDao
     abstract fun reminderTimeDao(): ReminderTimeDao
     abstract fun doseEventDao(): DoseEventDao
+
+    companion object {
+        fun create(context: android.content.Context): CarePillDatabase = Room.databaseBuilder(
+            context.applicationContext,
+            CarePillDatabase::class.java,
+            "carepill.db",
+        ).build()
+    }
 }

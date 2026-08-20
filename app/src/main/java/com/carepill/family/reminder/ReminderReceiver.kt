@@ -1,0 +1,78 @@
+package com.carepill.family.reminder
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.util.Log
+import com.carepill.family.app.CarePillApplication
+import com.carepill.family.core.model.UnableReason
+import com.carepill.family.core.schedule.DoseAction
+import java.time.Instant
+import java.time.ZoneId
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+class ReminderReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val pendingResult = goAsync()
+        val appContext = context.applicationContext
+        receiverScope.launch {
+            val eventId = intent.getLongExtra(ReminderPendingIntents.EXTRA_EVENT_ID, NO_EVENT_ID)
+            try {
+                if (eventId == NO_EVENT_ID) return@launch
+                val coordinator = (appContext as? CarePillApplication)?.reminderCoordinator ?: return@launch
+                val now = Instant.now()
+                val zone = ZoneId.systemDefault()
+                when (intent.action) {
+                    ReminderPendingIntents.ACTION_ALERT -> {
+                        coordinator.apply(eventId, DoseAction.Alert, now, zone)
+                        if (PermissionSnapshot.from(appContext).blockingReason() == null) {
+                            ReminderService.start(appContext, eventId)
+                        }
+                    }
+                    ReminderPendingIntents.ACTION_EXPIRE -> {
+                        coordinator.apply(eventId, DoseAction.Expire, now, zone)
+                        stopPresentation(appContext, eventId)
+                    }
+                    ReminderPendingIntents.ACTION_TAKE -> {
+                        coordinator.apply(eventId, DoseAction.Take, now, zone)
+                        stopPresentation(appContext, eventId)
+                    }
+                    ReminderPendingIntents.ACTION_SNOOZE -> {
+                        val minutes = intent.getIntExtra(ReminderPendingIntents.EXTRA_SNOOZE_MINUTES, 0)
+                        coordinator.apply(eventId, DoseAction.Snooze(minutes), now, zone)
+                        stopPresentation(appContext, eventId)
+                    }
+                }
+            } catch (error: Exception) {
+                Log.e(TAG, "Unable to process reminder action", error)
+                if (eventId != NO_EVENT_ID && intent.action == ReminderPendingIntents.ACTION_ALERT) {
+                    runCatching {
+                        (appContext as? CarePillApplication)?.reminderCoordinator?.apply(
+                            eventId,
+                            DoseAction.Unable(UnableReason.SCHEDULING_ERROR),
+                            Instant.now(),
+                            ZoneId.systemDefault(),
+                        )
+                    }
+                    stopPresentation(appContext, eventId)
+                }
+            } finally {
+                pendingResult.finish()
+            }
+        }
+    }
+
+    private fun stopPresentation(context: Context, eventId: Long) {
+        ReminderService.stop(context)
+        NotificationController(context).cancel(eventId)
+    }
+
+    private companion object {
+        const val TAG = "ReminderReceiver"
+        const val NO_EVENT_ID = -1L
+        val receiverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    }
+}
