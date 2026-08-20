@@ -33,6 +33,10 @@ sealed interface ReminderUiEffect {
     data object Finish : ReminderUiEffect
 }
 
+fun interface ReminderPresentationStopper {
+    fun stop(eventId: Long)
+}
+
 class ReminderViewModel(
     private val repository: CarePillRepository,
     private val coordinator: ReminderCoordinator,
@@ -40,6 +44,7 @@ class ReminderViewModel(
     private val clock: Clock = Clock.systemDefaultZone(),
     private val zoneId: ZoneId = clock.zone,
     private val timeoutMillis: Long = FULL_SCREEN_TIMEOUT_MILLIS,
+    private val stopPresentation: ReminderPresentationStopper = ReminderPresentationStopper { },
 ) : ViewModel() {
     private val _state = MutableStateFlow(ReminderUiState())
     val state: StateFlow<ReminderUiState> = _state.asStateFlow()
@@ -88,6 +93,7 @@ class ReminderViewModel(
             try {
                 when (val result = coordinator.apply(event.id, action, Instant.now(clock), zoneId)) {
                     is ApplyResult.Applied -> if (ReminderPresentationPolicy.shouldStopFor(action, result)) {
+                        stopPresentation.stop(event.id)
                         _state.update { it.copy(actionInProgress = false, stopPresentation = true) }
                         finish()
                     } else {

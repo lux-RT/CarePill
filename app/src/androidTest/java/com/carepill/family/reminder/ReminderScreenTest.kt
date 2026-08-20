@@ -38,8 +38,8 @@ class ReminderScreenTest {
         composeRule.onNodeWithText("备注：饭后服用").assertIsDisplayed()
         composeRule.onNodeWithText("我已吃药").performClick()
         assertEquals("take", action)
-        composeRule.onNodeWithText("稍后5分钟").assertIsDisplayed()
-        composeRule.onNodeWithText("稍后10分钟").assertIsDisplayed()
+        composeRule.onNodeWithText("稍后 5 分钟").assertIsDisplayed()
+        composeRule.onNodeWithText("稍后 10 分钟").assertIsDisplayed()
     }
 
     private fun event() = DoseEvent(

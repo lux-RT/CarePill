@@ -95,12 +95,12 @@ private fun ReminderContent(
                         onClick = { onSnooze(5) },
                         enabled = enabled,
                         modifier = Modifier.weight(1f).sizeIn(minHeight = 52.dp),
-                    ) { Text("稍后5分钟") }
+                    ) { Text("稍后 5 分钟") }
                     OutlinedButton(
                         onClick = { onSnooze(10) },
                         enabled = enabled,
                         modifier = Modifier.weight(1f).sizeIn(minHeight = 52.dp),
-                    ) { Text("稍后10分钟") }
+                    ) { Text("稍后 10 分钟") }
                 }
                 state.errorMessage?.let { message ->
                     Spacer(Modifier.height(12.dp))

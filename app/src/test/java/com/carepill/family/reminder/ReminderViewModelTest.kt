@@ -24,6 +24,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -74,6 +75,32 @@ class ReminderViewModelTest {
 
         assertEquals(ReminderUiEffect.Finish, viewModel.effects.firstValue())
         assertTrue(coordinator.actions.isEmpty())
+    }
+
+    @Test
+    fun accepted_action_stops_presentation_even_when_timeout_finishes_first() = runTest {
+        val actionGate = CompletableDeferred<Unit>()
+        val stopped = mutableListOf<Long>()
+        val viewModel = ReminderViewModel(
+            FakeRepository(event(42, DoseStatus.RINGING)),
+            FakeCoordinator(ApplyResult.Applied(event(42, DoseStatus.TAKEN)), gate = actionGate),
+            42,
+            clock = java.time.Clock.fixed(now, zone),
+            timeoutMillis = 120_000,
+            stopPresentation = ReminderPresentationStopper { stopped += it },
+        )
+        runCurrent()
+
+        viewModel.take()
+        runCurrent()
+        testScheduler.advanceTimeBy(120_000)
+        runCurrent()
+        assertTrue(viewModel.state.value.isFinished)
+        assertTrue(stopped.isEmpty())
+
+        actionGate.complete(Unit)
+        runCurrent()
+        assertEquals(listOf(42L), stopped)
     }
 
     @Test
@@ -155,12 +182,14 @@ class ReminderViewModelTest {
     private class FakeCoordinator(
         private val result: ApplyResult = ApplyResult.Missing,
         private val error: Throwable? = null,
+        private val gate: CompletableDeferred<Unit>? = null,
     ) : ReminderCoordinator {
         val actions = mutableListOf<DoseAction>()
 
         override suspend fun reconcilePlan(planId: Long, now: Instant, zoneId: ZoneId) = Unit
         override suspend fun apply(eventId: Long, action: DoseAction, now: Instant, zoneId: ZoneId): ApplyResult {
             actions += action
+            gate?.await()
             error?.let { throw it }
             return result
         }

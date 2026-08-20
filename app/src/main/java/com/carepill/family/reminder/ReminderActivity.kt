@@ -14,8 +14,6 @@ import com.carepill.family.ui.theme.CarePillTheme
 import kotlinx.coroutines.launch
 
 class ReminderActivity : ComponentActivity() {
-    private var reminderViewModel: ReminderViewModel? = null
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val eventId = intent.getLongExtra(ReminderPendingIntents.EXTRA_EVENT_ID, NO_EVENT_ID)
@@ -28,6 +26,8 @@ class ReminderActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
+        } else {
+            addLegacyLockScreenFlags()
         }
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
@@ -40,23 +40,22 @@ class ReminderActivity : ComponentActivity() {
                         repository = application.container.repository,
                         coordinator = application.container.reminderCoordinator,
                         eventId = eventId,
+                        stopPresentation = ReminderPresentationStopper { id ->
+                            ReminderService.stop(this@ReminderActivity, id)
+                        },
                     ) as T
             },
         )[ReminderViewModel::class.java]
-        reminderViewModel = viewModel
-
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
-                    viewModel.effects.collect {
-                        if (viewModel.state.value.stopPresentation) {
-                            ReminderService.stop(this@ReminderActivity, eventId)
-                        }
-                        finish()
-                    }
+                    viewModel.state.collect { if (it.isFinished) finish() }
                 }
                 launch {
-                    ReminderPresentationSignals.observeClose(eventId).collect { finish() }
+                    ReminderPresentationSignals.observeClose(eventId).collect {
+                        ReminderPresentationSignals.acknowledge(eventId)
+                        finish()
+                    }
                 }
             }
         }
@@ -71,6 +70,14 @@ class ReminderActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun addLegacyLockScreenFlags() {
+        window.addFlags(
+            android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                android.view.WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON,
+        )
     }
 
     private companion object {

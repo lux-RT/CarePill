@@ -20,3 +20,13 @@ Implemented the full-screen dose reminder and action routing.
 - `git diff --check` — PASS
 
 The release build retains the existing non-fatal native-symbol stripping notice for `libandroidx.graphics.path.so`. Android test compilation emits only the existing Compose `createComposeRule` deprecation warning.
+
+## Fix round 1
+
+- API 26 now receives legacy `FLAG_SHOW_WHEN_LOCKED` and `FLAG_TURN_SCREEN_ON`; API 27+ keeps the modern window APIs.
+- Close signals retain a bounded set of pending event IDs until each matching activity acknowledges its own ID, preserving interleaved events without collector leaks.
+- Accepted Take/Snooze invokes an injected Android-free presentation stopper before finishing, so a delayed action still stops its matching service after the two-minute timeout.
+- Activity lifecycle observes the retained `isFinished` StateFlow, so recreation finishes immediately even after one-shot effects were consumed.
+- Snooze labels consistently use the approved `稍后 5 分钟` and `稍后 10 分钟` text in both Compose and notifications.
+
+Fix-round verification: focused and full unit tests PASS; lint PASS; debug/release packaging PASS; Android-test source compilation PASS; `connectedDebugAndroidTest` NOT RUN because no connected devices; no-INTERNET and diff checks PASS.

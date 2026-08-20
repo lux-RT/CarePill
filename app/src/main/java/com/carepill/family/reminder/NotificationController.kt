@@ -30,8 +30,8 @@ class NotificationController(context: Context) {
                 }
             }
             .addAction(Notification.Action.Builder(null, "我已吃药", pendingIntents.take(eventId)).build())
-            .addAction(Notification.Action.Builder(null, "稍后5分钟", pendingIntents.snooze(eventId, 5)).build())
-            .addAction(Notification.Action.Builder(null, "稍后10分钟", pendingIntents.snooze(eventId, 10)).build())
+            .addAction(Notification.Action.Builder(null, "稍后 5 分钟", pendingIntents.snooze(eventId, 5)).build())
+            .addAction(Notification.Action.Builder(null, "稍后 10 分钟", pendingIntents.snooze(eventId, 10)).build())
             .build()
     }
 
