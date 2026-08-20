@@ -59,6 +59,17 @@ class ScheduleCalculatorTest {
     }
 
     @Test
+    fun plan_starting_more_than_a_year_ahead_uses_its_start_date() {
+        val now = ZonedDateTime.of(2026, 8, 20, 7, 30, 0, 0, zone)
+        val plan = dailyPlan(8, 0, startDate = LocalDate.of(2027, 8, 25))
+
+        assertEquals(
+            Instant.parse("2027-08-25T00:00:00Z"),
+            calculator.nextOccurrence(plan, now.toInstant(), zone, null),
+        )
+    }
+
+    @Test
     fun end_date_is_included_and_no_occurrence_follows_it() {
         val plan = dailyPlan(
             8,

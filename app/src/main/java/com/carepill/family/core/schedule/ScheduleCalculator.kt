@@ -22,10 +22,10 @@ class DefaultScheduleCalculator : ScheduleCalculator {
         zoneId: ZoneId,
         pausedDate: LocalDate?,
     ): Instant? {
-        val start = after.atZone(zoneId)
-        return generateSequence(start.toLocalDate()) { it.plusDays(1) }
+        val startDate = maxOf(after.atZone(zoneId).toLocalDate(), plan.startDate)
+        return generateSequence(startDate) { it.plusDays(1) }
             .take(370)
-            .filter { it >= plan.startDate && (plan.endDate == null || it <= plan.endDate) }
+            .filter { plan.endDate == null || it <= plan.endDate }
             .filter { it != pausedDate }
             .filter { plan.frequency == FrequencyType.DAILY || it.dayOfWeek in plan.weekDays }
             .flatMap { date -> plan.times.sorted().asSequence().map { date.atTime(it).atZone(zoneId).toInstant() } }
