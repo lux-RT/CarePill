@@ -11,9 +11,13 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.Lifecycle
 import com.carepill.family.app.CarePillApplication
 import com.carepill.family.ui.theme.CarePillTheme
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 class ReminderActivity : ComponentActivity() {
+    private var finishRequested = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val eventId = intent.getLongExtra(ReminderPendingIntents.EXTRA_EVENT_ID, NO_EVENT_ID)
@@ -49,12 +53,15 @@ class ReminderActivity : ComponentActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
-                    viewModel.state.collect { if (it.isFinished) finish() }
+                    viewModel.state
+                        .map { it.isFinished }
+                        .distinctUntilChanged()
+                        .collect { if (it) finishOnce() }
                 }
                 launch {
                     ReminderPresentationSignals.observeClose(eventId).collect {
                         ReminderPresentationSignals.acknowledge(eventId)
-                        finish()
+                        finishOnce()
                     }
                 }
             }
@@ -70,6 +77,12 @@ class ReminderActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    private fun finishOnce() {
+        if (finishRequested) return
+        finishRequested = true
+        finish()
     }
 
     @Suppress("DEPRECATION")

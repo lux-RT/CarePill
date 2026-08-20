@@ -30,3 +30,7 @@ The release build retains the existing non-fatal native-symbol stripping notice 
 - Snooze labels consistently use the approved `稍后 5 分钟` and `稍后 10 分钟` text in both Compose and notifications.
 
 Fix-round verification: focused and full unit tests PASS; lint PASS; debug/release packaging PASS; Android-test source compilation PASS; `connectedDebugAndroidTest` NOT RUN because no connected devices; no-INTERNET and diff checks PASS.
+
+## Fix round 2
+
+`ReminderActivity` now maps `isFinished` through `distinctUntilChanged` and uses a local one-shot finish guard. Recreated activities still finish immediately from the retained StateFlow value, while later state emissions cannot call `finish()` repeatedly.
