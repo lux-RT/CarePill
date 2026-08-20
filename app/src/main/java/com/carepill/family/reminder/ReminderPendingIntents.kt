@@ -4,7 +4,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import com.carepill.family.app.MainActivity
 
 class ReminderPendingIntents(private val context: Context) {
     fun alert(eventId: Long): PendingIntent = receiver(eventId, ACTION_ALERT)
@@ -21,7 +20,7 @@ class ReminderPendingIntents(private val context: Context) {
     fun fullScreen(eventId: Long): PendingIntent = PendingIntent.getActivity(
         context,
         requestCode(eventId, ACTION_FULL_SCREEN, null),
-        Intent(context, MainActivity::class.java)
+        Intent(context, ReminderActivity::class.java)
             .setAction(ACTION_FULL_SCREEN)
             .setData(identityUri(eventId, ACTION_FULL_SCREEN, null))
             .putExtra(EXTRA_EVENT_ID, eventId),

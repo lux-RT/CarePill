@@ -24,6 +24,12 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".reminder.ReminderActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@style/Theme.CarePill" />
+
         <receiver
             android:name=".reminder.ReminderReceiver"
             android:exported="false" />

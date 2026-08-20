@@ -107,6 +107,7 @@ class ReminderService : Service() {
         }
 
         fun stop(context: Context, eventId: Long) {
+            ReminderPresentationSignals.close(eventId)
             if (!presentationOwner.isActive(eventId)) return
             context.startForegroundService(
                 Intent(context, ReminderService::class.java)
