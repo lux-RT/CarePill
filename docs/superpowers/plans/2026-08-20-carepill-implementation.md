@@ -6,7 +6,7 @@
 
 **Architecture:** A single-activity Jetpack Compose app uses ViewModels and manual dependency injection. Room is the source of truth; pure Kotlin schedule/state functions drive a small coordinator that persists one next event per reminder time and delegates exact alarms, notifications, sound, reboot recovery, and file backup to focused Android adapters.
 
-**Tech Stack:** Kotlin 2.3.21, JDK 17, Gradle 9.4.1, Android Gradle Plugin 9.2.0, compile/target SDK 36, min SDK 26, Jetpack Compose BOM 2026.06.01, Material 3, Navigation 2.9.8, Lifecycle 2.11.0, Room 2.8.4, KSP 2.3.9, coroutines 1.11.0, kotlinx.serialization 1.11.0, JUnit 4, AndroidX Test.
+**Tech Stack:** Kotlin 2.3.21, JDK 17, Gradle 9.4.1, Android Gradle Plugin 9.2.0, compile/target SDK 36, min SDK 26, Jetpack Compose BOM 2026.06.01, Material 3, Navigation 2.9.8, Lifecycle 2.9.4, Room 2.8.4, KSP 2.3.9, coroutines 1.11.0, kotlinx.serialization 1.11.0, JUnit 4, AndroidX Test.
 
 **Spec:** `docs/superpowers/specs/2026-08-20-carepill-design.md`
 
@@ -81,7 +81,7 @@ kotlin = "2.3.21"
 ksp = "2.3.9"
 composeBom = "2026.06.01"
 navigation = "2.9.8"
-lifecycle = "2.11.0"
+lifecycle = "2.9.4"
 room = "2.8.4"
 coroutines = "1.11.0"
 serialization = "1.11.0"
