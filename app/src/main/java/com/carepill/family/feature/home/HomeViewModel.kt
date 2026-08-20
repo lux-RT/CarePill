@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
@@ -33,6 +34,7 @@ class HomeViewModel(
     private val clock: Clock = Clock.systemDefaultZone(),
     private val zoneId: ZoneId = clock.zone,
     ticker: Flow<Unit> = defaultTicker(),
+    private val zoneProvider: () -> ZoneId = { zoneId },
     private val permissionSnapshotProvider: () -> PermissionSnapshot = {
         PermissionSnapshot(notifications = true, exactAlarms = true, fullScreen = true)
     },
@@ -46,8 +48,11 @@ class HomeViewModel(
         viewModelScope.launch {
             merge(ticker, refreshRequests)
                 .onStart { emit(Unit) }
-                .flatMapLatest { repository.observeHome(Instant.now(clock), zoneId) }
-                .onEach { plans ->
+                .flatMapLatest {
+                    val currentZone = zoneProvider()
+                    repository.observeHome(Instant.now(clock), currentZone).map { currentZone to it }
+                }
+                .onEach { (currentZone, plans) ->
                     val cards = plans.map { homePlan ->
                         HomePlanUi(
                             id = homePlan.plan.id,
@@ -57,10 +62,12 @@ class HomeViewModel(
                             frequency = homePlan.plan.frequency,
                             frequencySummary = frequencySummary(homePlan.plan.frequency, homePlan.plan.weekDays),
                             nextAt = homePlan.nextAt,
-                            pausedToday = homePlan.plan.pausedDate == today(),
+                            pausedToday = homePlan.plan.pausedDate == today(currentZone),
                         )
                     }.sortedWith(compareBy<HomePlanUi> { it.nextAt == null }.thenBy { it.nextAt }.thenBy { it.id })
-                    _state.update { it.copy(isLoading = false, plans = cards, next = cards.firstOrNull(), errorMessage = null) }
+                    _state.update {
+                        it.copy(isLoading = false, zoneId = currentZone, plans = cards, next = cards.firstOrNull { card -> card.nextAt != null }, errorMessage = null)
+                    }
                 }
                 .catch { error ->
                     _state.update { it.copy(isLoading = false, errorMessage = error.message ?: "加载失败") }
@@ -76,13 +83,14 @@ class HomeViewModel(
         viewModelScope.launch {
             try {
                 val now = Instant.now(clock)
-                if (paused) coordinator.pauseToday(planId, today(), now, zoneId)
-                else coordinator.resumeToday(planId, now, zoneId)
+                val currentZone = zoneProvider()
+                if (paused) coordinator.pauseToday(planId, today(currentZone), now, currentZone)
+                else coordinator.resumeToday(planId, now, currentZone)
                 _state.update { state ->
                     val updated = state.plans.map { card ->
                         if (card.id == planId) card.copy(pausedToday = paused, nextAt = if (paused) null else card.nextAt) else card
                     }.sortedWith(compareBy<HomePlanUi> { it.nextAt == null }.thenBy { it.nextAt }.thenBy { it.id })
-                    state.copy(plans = updated, next = updated.firstOrNull(), pendingPlanIds = state.pendingPlanIds - planId)
+                    state.copy(plans = updated, next = updated.firstOrNull { card -> card.nextAt != null }, pendingPlanIds = state.pendingPlanIds - planId)
                 }
             } catch (error: Throwable) {
                 _state.update { it.copy(pendingPlanIds = it.pendingPlanIds - planId, errorMessage = error.message ?: "更新提醒失败") }
@@ -94,7 +102,11 @@ class HomeViewModel(
         _state.update { it.copy(permissionBanner = permissionBanner(permissionSnapshotProvider())) }
     }
 
-    private fun today(): LocalDate = LocalDate.now(clock.withZone(zoneId))
+    fun refreshHome() {
+        refreshRequests.tryEmit(Unit)
+    }
+
+    private fun today(currentZone: ZoneId): LocalDate = LocalDate.now(clock.withZone(currentZone))
 
     private fun permissionBanner(snapshot: PermissionSnapshot): HomePermissionBanner? = when {
         !snapshot.notifications -> HomePermissionBanner(HomePermissionReason.NOTIFICATIONS)

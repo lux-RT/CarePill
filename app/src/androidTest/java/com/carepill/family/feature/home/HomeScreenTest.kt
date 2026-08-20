@@ -4,6 +4,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.carepill.family.core.model.*
@@ -13,6 +14,7 @@ import com.carepill.family.reminder.*
 import com.carepill.family.ui.theme.CarePillTheme
 import java.time.*
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -26,7 +28,7 @@ class HomeScreenTest {
         val repo = FakeRepository(MutableStateFlow(emptyList()))
         val vm = HomeViewModel(repo, FakeCoordinator(), Clock.fixed(now, zone), zone, emptyFlow())
         var added = 0
-        composeRule.setContent { CarePillTheme { HomeScreen(vm, { added++ }, {}, {}) } }
+        composeRule.setContent { CarePillTheme { HomeScreen(vm, { added++ }, {}, { _ -> }) } }
         composeRule.onNodeWithText("还没有用药计划").assertIsDisplayed()
         composeRule.onNodeWithText("添加用药计划").performClick()
         assertEquals(1, added)
@@ -36,10 +38,23 @@ class HomeScreenTest {
         val repo = FakeRepository(MutableStateFlow(listOf(home(1, "妈妈"), home(2, "爸爸"))))
         val vm = HomeViewModel(repo, FakeCoordinator(), Clock.fixed(now, zone), zone, emptyFlow())
         var edited: Long? = null
-        composeRule.setContent { CarePillTheme { HomeScreen(vm, {}, { edited = it }, {}) } }
+        composeRule.setContent { CarePillTheme { HomeScreen(vm, {}, { edited = it }, { _ -> }) } }
         composeRule.onAllNodesWithText("暂停今日提醒").assertCountEquals(2)
         composeRule.onNodeWithText("妈妈").performClick()
         assertEquals(1L, edited)
+    }
+
+    @Test fun pending_pause_disables_card_edit_until_operation_finishes() {
+        val repo = FakeRepository(MutableStateFlow(listOf(home(1, "妈妈"))))
+        val coordinator = FakeCoordinator().also { it.pauseGate = CompletableDeferred() }
+        val vm = HomeViewModel(repo, coordinator, Clock.fixed(now, zone), zone, emptyFlow())
+        var edited: Long? = null
+        composeRule.setContent { CarePillTheme { HomeScreen(vm, {}, { edited = it }, { _ -> }) } }
+        composeRule.onNodeWithContentDescription("暂停今日提醒").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("妈妈").performClick()
+        assertEquals(null, edited)
+        coordinator.pauseGate!!.complete(Unit)
     }
 
     private fun home(id: Long, member: String) = HomePlan(
@@ -63,9 +78,10 @@ class HomeScreenTest {
     }
 
     private class FakeCoordinator : ReminderCoordinator {
+        var pauseGate: CompletableDeferred<Unit>? = null
         override suspend fun reconcilePlan(planId: Long, now: Instant, zoneId: ZoneId) = Unit
         override suspend fun apply(eventId: Long, action: DoseAction, now: Instant, zoneId: ZoneId): ApplyResult = ApplyResult.Missing
-        override suspend fun pauseToday(planId: Long, date: LocalDate, now: Instant, zoneId: ZoneId) = Unit
+        override suspend fun pauseToday(planId: Long, date: LocalDate, now: Instant, zoneId: ZoneId) { pauseGate?.await() }
         override suspend fun resumeToday(planId: Long, now: Instant, zoneId: ZoneId) = Unit
         override suspend fun reconcileAll(now: Instant, zoneId: ZoneId, cause: ReconcileCause) = Unit
     }

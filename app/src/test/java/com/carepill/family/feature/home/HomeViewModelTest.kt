@@ -73,11 +73,33 @@ class HomeViewModelTest {
         assertTrue(vm.state.value.plans.isEmpty()); assertNull(vm.state.value.next)
     }
 
+    @Test fun hero_is_hidden_when_all_plans_have_no_next_occurrence() = runTest {
+        val repo = FakeRepository(MutableStateFlow(listOf(plan(1, "妈妈", null), plan(2, "爸爸", null))))
+        val vm = vm(repo); runCurrent()
+        assertNull(vm.state.value.next)
+    }
+
+    @Test fun refreshed_zone_is_used_for_repository_and_pause_date() = runTest {
+        val ticks = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        var currentZone = ZoneId.of("Asia/Shanghai")
+        val repo = FakeRepository(MutableStateFlow(listOf(plan(1, "妈妈", now.plusSeconds(3600), LocalDate.of(2026, 8, 19)))))
+        val vm = HomeViewModel(
+            repo, FakeCoordinator(), Clock.fixed(now, zone), zone, ticks,
+            zoneProvider = { currentZone },
+            permissionSnapshotProvider = { PermissionSnapshot(true, true, true) },
+        )
+        runCurrent()
+        currentZone = ZoneId.of("America/Los_Angeles")
+        ticks.tryEmit(Unit); runCurrent()
+        assertEquals(currentZone, repo.observedZones.last())
+        assertTrue(vm.state.value.plans.single().pausedToday)
+    }
+
     private fun vm(repo: FakeRepository, coordinator: FakeCoordinator = FakeCoordinator()) =
         HomeViewModel(repo, coordinator, Clock.fixed(now, zone), zone, emptyFlow(), permissionSnapshotProvider = { PermissionSnapshot(true, true, true) })
 
-    private fun plan(id: Long, member: String, next: Instant) = HomePlan(
-        MedicationPlan(id, id, member, "维生素", "1 片", listOf(LocalTime.of(9, 0)), FrequencyType.DAILY, emptySet(), LocalDate.of(2026, 8, 20), null, "", null), next)
+    private fun plan(id: Long, member: String, next: Instant?, pausedDate: LocalDate? = null) = HomePlan(
+        MedicationPlan(id, id, member, "维生素", "1 片", listOf(LocalTime.of(9, 0)), FrequencyType.DAILY, emptySet(), LocalDate.of(2026, 8, 20), null, "", pausedDate), next)
 
     private class TestClock(var instant: Instant, private val zone: ZoneId) : Clock() {
         override fun getZone() = zone; override fun withZone(zone: ZoneId) = TestClock(instant, zone); override fun instant() = instant
@@ -85,7 +107,8 @@ class HomeViewModelTest {
 
     private class FakeRepository(private val home: MutableStateFlow<List<HomePlan>>) : CarePillRepository {
         val observedNows = mutableListOf<Instant>()
-        override fun observeHome(now: Instant, zoneId: ZoneId): Flow<List<HomePlan>> { observedNows += now; return home }
+        val observedZones = mutableListOf<ZoneId>()
+        override fun observeHome(now: Instant, zoneId: ZoneId): Flow<List<HomePlan>> { observedNows += now; observedZones += zoneId; return home }
         override fun observeRecords(range: InstantRange, memberId: Long?): Flow<List<DoseEvent>> = emptyFlow()
         override suspend fun savePlan(planId: Long?, draft: PlanDraft) = 1L
         override suspend fun archivePlan(planId: Long, at: Instant) = Unit

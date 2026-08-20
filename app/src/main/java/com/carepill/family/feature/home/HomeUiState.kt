@@ -2,6 +2,7 @@ package com.carepill.family.feature.home
 
 import com.carepill.family.core.model.FrequencyType
 import java.time.Instant
+import java.time.ZoneId
 
 enum class HomePermissionReason { NOTIFICATIONS, EXACT_ALARMS, FULL_SCREEN }
 
@@ -24,6 +25,7 @@ data class HomePlanUi(
 
 data class HomeUiState(
     val isLoading: Boolean = true,
+    val zoneId: ZoneId = ZoneId.systemDefault(),
     val plans: List<HomePlanUi> = emptyList(),
     val next: HomePlanUi? = null,
     val permissionBanner: HomePermissionBanner? = null,

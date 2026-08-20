@@ -39,14 +39,17 @@ fun HomeScreen(
     viewModel: HomeViewModel,
     onAddClick: () -> Unit,
     onEditClick: (Long) -> Unit,
-    onPermissionSettings: () -> Unit,
+    onPermissionSettings: (HomePermissionReason) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsState()
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, viewModel) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) viewModel.refreshPermissions()
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshPermissions()
+                viewModel.refreshHome()
+            }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -60,9 +63,9 @@ fun HomeScreen(
         if (state.plans.isEmpty() && !state.isLoading) {
             EmptyHomeState(onAddClick)
         } else {
-            state.next?.let { NextReminderHero(it) }
+            state.next?.let { NextReminderHero(it, state.zoneId) }
             state.plans.forEach { plan ->
-                HomePlanCard(plan, plan.id !in state.pendingPlanIds, { onEditClick(plan.id) }) { paused ->
+                HomePlanCard(plan, state.zoneId, plan.id !in state.pendingPlanIds, { onEditClick(plan.id) }) { paused ->
                     viewModel.onPauseChanged(plan.id, paused)
                 }
             }
@@ -72,7 +75,7 @@ fun HomeScreen(
 }
 
 @Composable
-private fun PermissionBanner(banner: HomePermissionBanner, onSettings: () -> Unit) {
+private fun PermissionBanner(banner: HomePermissionBanner, onSettings: (HomePermissionReason) -> Unit) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
@@ -80,32 +83,32 @@ private fun PermissionBanner(banner: HomePermissionBanner, onSettings: () -> Uni
                 Text(permissionDescription(banner.reason), style = MaterialTheme.typography.bodyMedium)
             }
             Spacer(Modifier.width(12.dp))
-            Button(onClick = onSettings) { Text(banner.actionLabel) }
+            Button(onClick = { onSettings(banner.reason) }) { Text(banner.actionLabel) }
         }
     }
 }
 
 @Composable
-private fun NextReminderHero(plan: HomePlanUi) {
+private fun NextReminderHero(plan: HomePlanUi, zoneId: ZoneId) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(20.dp)) {
             Text("下一次提醒", style = MaterialTheme.typography.labelLarge)
             Text(plan.memberName, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            Text(formatTime(plan.nextAt, ZoneId.systemDefault()), style = MaterialTheme.typography.displaySmall)
+            Text(formatTime(plan.nextAt, zoneId), style = MaterialTheme.typography.displaySmall)
             Text("${plan.medicineName} · ${plan.dosage}")
         }
     }
 }
 
 @Composable
-private fun HomePlanCard(plan: HomePlanUi, enabled: Boolean, onClick: () -> Unit, onPauseChanged: (Boolean) -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)) {
+private fun HomePlanCard(plan: HomePlanUi, zoneId: ZoneId, enabled: Boolean, onClick: () -> Unit, onPauseChanged: (Boolean) -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick)) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(plan.memberName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Text(plan.medicineName)
-                    Text("${plan.dosage} · ${plan.frequencySummary} · ${formatTime(plan.nextAt, ZoneId.systemDefault())}")
+                    Text("${plan.dosage} · ${plan.frequencySummary} · ${formatTime(plan.nextAt, zoneId)}")
                 }
                 Switch(
                     checked = plan.pausedToday,

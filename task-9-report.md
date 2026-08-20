@@ -25,3 +25,12 @@ Implemented the Home reminder overview and wired it to the real application rout
 - `git diff --check` — PASS
 
 The release build reports the existing non-fatal native-symbol stripping notice for `libandroidx.graphics.path.so`.
+
+## Fix round 1
+
+- The hero now selects the first card with a non-null next occurrence and is hidden when all plans are paused/ended.
+- Permission CTA mapping now routes notifications, exact alarms, and API 34+ full-screen access directly, with app-details fallback when unsupported.
+- Home refreshes the zone through an injected provider on each ticker/resume action; repository queries, pause dates, sorting state, and display formatting share that zone.
+- A pending pause/resume disables the card click target as well as its switch, preventing accidental edit navigation.
+
+Fix-round verification: focused and full unit tests PASS; lint PASS; debug/release packaging PASS; Android-test source compilation PASS; no-INTERNET and diff checks PASS. `connectedDebugAndroidTest` packages successfully but cannot execute because no device is connected.
