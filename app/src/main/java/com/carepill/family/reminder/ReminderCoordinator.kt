@@ -12,6 +12,9 @@ import com.carepill.family.data.CarePillRepository
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 enum class ReconcileCause {
     PLAN_CHANGED,
@@ -24,10 +27,23 @@ enum class ReconcileCause {
 
 interface ReminderCoordinator {
     suspend fun reconcilePlan(planId: Long, now: Instant, zoneId: ZoneId)
-    suspend fun apply(eventId: Long, action: DoseAction, now: Instant, zoneId: ZoneId)
+    suspend fun apply(eventId: Long, action: DoseAction, now: Instant, zoneId: ZoneId): ApplyResult
     suspend fun pauseToday(planId: Long, date: LocalDate, now: Instant, zoneId: ZoneId)
     suspend fun resumeToday(planId: Long, now: Instant, zoneId: ZoneId)
     suspend fun reconcileAll(now: Instant, zoneId: ZoneId, cause: ReconcileCause)
+}
+
+sealed interface ApplyResult {
+    data object Missing : ApplyResult
+    data class Ignored(val event: DoseEvent) : ApplyResult
+    data class Applied(val event: DoseEvent) : ApplyResult
+}
+
+object ReminderPresentationPolicy {
+    fun shouldStartForAlert(result: ApplyResult, permission: PermissionSnapshot): Boolean =
+        result is ApplyResult.Applied &&
+            result.event.status == DoseStatus.RINGING &&
+            permission.blockingReason() == null
 }
 
 class DefaultReminderCoordinator(
@@ -36,6 +52,7 @@ class DefaultReminderCoordinator(
     private val stateMachine: ReminderStateMachine,
     private val scheduler: AlarmScheduler,
 ) : ReminderCoordinator {
+    private val eventActionLocks = ConcurrentHashMap<Long, Mutex>()
     override suspend fun reconcilePlan(planId: Long, now: Instant, zoneId: ZoneId) {
         val pending = repository.pendingEvents(planId)
         for (event in pending) {
@@ -56,14 +73,16 @@ class DefaultReminderCoordinator(
         }
     }
 
-    override suspend fun apply(eventId: Long, action: DoseAction, now: Instant, zoneId: ZoneId) {
-        val event = repository.event(eventId) ?: return
-        val transition = stateMachine.transition(event, action, now)
-        if (transition.event == event) return
+    override suspend fun apply(eventId: Long, action: DoseAction, now: Instant, zoneId: ZoneId): ApplyResult =
+        eventActionLocks.computeIfAbsent(eventId) { Mutex() }.withLock {
+            val event = repository.event(eventId) ?: return@withLock ApplyResult.Missing
+            val transition = stateMachine.transition(event, action, now)
+            if (transition.event == event) return@withLock ApplyResult.Ignored(event)
 
-        repository.saveEvent(transition.event)
-        executeEffects(transition.event, transition.effects, now, zoneId)
-    }
+            repository.saveEvent(transition.event)
+            executeEffects(transition.event, transition.effects, now, zoneId)
+            ApplyResult.Applied(repository.event(eventId) ?: transition.event)
+        }
 
     override suspend fun pauseToday(planId: Long, date: LocalDate, now: Instant, zoneId: ZoneId) {
         repository.setPausedDate(planId, date)

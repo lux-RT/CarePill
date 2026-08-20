@@ -19,8 +19,13 @@ import java.time.LocalTime
 import java.time.ZoneId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.async
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -182,6 +187,42 @@ class ReminderCoordinatorTest {
         assertEquals(1, repo.events.count { it.status == DoseStatus.SCHEDULED })
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun concurrent_take_and_expire_allow_only_one_transition_and_effect_set() = runTest {
+        val repo = FakeRepository(plan())
+        repo.events += event(id = 40, status = DoseStatus.RINGING, reminderTimeId = 11)
+        val scheduler = BlockingScheduler()
+        val coordinator = coordinator(repo, scheduler)
+
+        val take = async { coordinator.apply(40, DoseAction.Take, now, zone) }
+        scheduler.firstCancellation.await()
+        val expire = async { coordinator.apply(40, DoseAction.Expire, now, zone) }
+        runCurrent()
+
+        assertEquals(1, scheduler.cancelledAlerts.size)
+        scheduler.allowFirstTransition.complete(Unit)
+        val results = listOf(take.await(), expire.await())
+
+        assertEquals(DoseStatus.TAKEN, repo.events.single { it.id == 40L }.status)
+        assertEquals(1, results.count { it is ApplyResult.Applied })
+        assertEquals(1, scheduler.cancelledExpiries.size)
+    }
+
+    @Test
+    fun stale_or_missing_alert_result_never_starts_presentation() = runTest {
+        val repo = FakeRepository(plan())
+        repo.events += event(id = 40, status = DoseStatus.TAKEN, reminderTimeId = 11)
+        val coordinator = coordinator(repo, FakeScheduler())
+        val permission = PermissionSnapshot(notifications = true, exactAlarms = true, fullScreen = true)
+
+        val stale = coordinator.apply(40, DoseAction.Alert, now, zone)
+        val missing = coordinator.apply(99, DoseAction.Alert, now, zone)
+
+        assertFalse(ReminderPresentationPolicy.shouldStartForAlert(stale, permission))
+        assertFalse(ReminderPresentationPolicy.shouldStartForAlert(missing, permission))
+    }
+
     @Test
     fun reconcile_missing_or_archived_plan_removes_only_replaceable_events() = runTest {
         val repo = FakeRepository(null)
@@ -211,7 +252,7 @@ class ReminderCoordinatorTest {
         assertEquals(2, scheduler.alerts.size)
     }
 
-    private fun coordinator(repo: FakeRepository, scheduler: FakeScheduler): ReminderCoordinator =
+    private fun coordinator(repo: FakeRepository, scheduler: AlarmScheduler): ReminderCoordinator =
         DefaultReminderCoordinator(repo, DefaultScheduleCalculator(), DefaultReminderStateMachine(), scheduler)
 
     private fun plan(
@@ -314,5 +355,25 @@ class ReminderCoordinatorTest {
         }
         override suspend fun cancelAlert(eventId: Long) { cancelledAlerts += eventId }
         override suspend fun cancelExpiry(eventId: Long) { cancelledExpiries += eventId }
+    }
+
+    private class BlockingScheduler : AlarmScheduler {
+        val firstCancellation = CompletableDeferred<Unit>()
+        val allowFirstTransition = CompletableDeferred<Unit>()
+        val cancelledAlerts = mutableListOf<Long>()
+        val cancelledExpiries = mutableListOf<Long>()
+
+        override suspend fun scheduleAlert(eventId: Long, at: Instant) = ScheduleResult.Scheduled
+        override suspend fun scheduleExpiry(eventId: Long, at: Instant) = ScheduleResult.Scheduled
+        override suspend fun cancelAlert(eventId: Long) {
+            cancelledAlerts += eventId
+            if (cancelledAlerts.size == 1) {
+                firstCancellation.complete(Unit)
+                allowFirstTransition.await()
+            }
+        }
+        override suspend fun cancelExpiry(eventId: Long) {
+            cancelledExpiries += eventId
+        }
     }
 }

@@ -18,8 +18,10 @@ class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val pendingResult = goAsync()
         val appContext = context.applicationContext
+        val wakeLock = ReminderWakeLocks.acquire(appContext)
         receiverScope.launch {
             val eventId = intent.getLongExtra(ReminderPendingIntents.EXTRA_EVENT_ID, NO_EVENT_ID)
+            var handedOff = false
             try {
                 if (eventId == NO_EVENT_ID) return@launch
                 val coordinator = (appContext as? CarePillApplication)?.reminderCoordinator ?: return@launch
@@ -27,9 +29,17 @@ class ReminderReceiver : BroadcastReceiver() {
                 val zone = ZoneId.systemDefault()
                 when (intent.action) {
                     ReminderPendingIntents.ACTION_ALERT -> {
-                        coordinator.apply(eventId, DoseAction.Alert, now, zone)
-                        if (PermissionSnapshot.from(appContext).blockingReason() == null) {
-                            ReminderService.start(appContext, eventId)
+                        val result = coordinator.apply(eventId, DoseAction.Alert, now, zone)
+                        if (ReminderPresentationPolicy.shouldStartForAlert(result, PermissionSnapshot.from(appContext))) {
+                            ReminderWakeLocks.handoff(eventId, wakeLock)
+                            handedOff = true
+                            try {
+                                ReminderService.start(appContext, eventId)
+                            } catch (error: Exception) {
+                                ReminderWakeLocks.releaseFor(eventId)
+                                handedOff = false
+                                throw error
+                            }
                         }
                     }
                     ReminderPendingIntents.ACTION_EXPIRE -> {
@@ -60,14 +70,14 @@ class ReminderReceiver : BroadcastReceiver() {
                     stopPresentation(appContext, eventId)
                 }
             } finally {
+                if (!handedOff) ReminderWakeLocks.release(wakeLock)
                 pendingResult.finish()
             }
         }
     }
 
     private fun stopPresentation(context: Context, eventId: Long) {
-        ReminderService.stop(context)
-        NotificationController(context).cancel(eventId)
+        ReminderService.stop(context, eventId)
     }
 
     private companion object {

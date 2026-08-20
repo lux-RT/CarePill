@@ -7,6 +7,32 @@ import org.junit.Test
 
 class PermissionHealthTest {
     @Test
+    fun pre_thirteen_disabled_app_notifications_block_presentation() {
+        val snapshot = PermissionSnapshot.fromInputs(
+            notificationRuntimeGranted = true,
+            appNotificationsEnabled = false,
+            reminderChannelBlocked = false,
+            exactAlarms = true,
+            fullScreen = true,
+        )
+
+        assertEquals(UnableReason.NOTIFICATION_PERMISSION, snapshot.blockingReason())
+    }
+
+    @Test
+    fun blocked_reminder_channel_blocks_presentation() {
+        val snapshot = PermissionSnapshot.fromInputs(
+            notificationRuntimeGranted = true,
+            appNotificationsEnabled = true,
+            reminderChannelBlocked = true,
+            exactAlarms = true,
+            fullScreen = true,
+        )
+
+        assertEquals(UnableReason.NOTIFICATION_PERMISSION, snapshot.blockingReason())
+    }
+
+    @Test
     fun missing_notification_permission_blocks_presentation_not_data_entry() {
         val snapshot = PermissionSnapshot(notifications = false, exactAlarms = true, fullScreen = true)
 

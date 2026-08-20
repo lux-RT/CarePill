@@ -35,14 +35,23 @@ class NotificationController(context: Context) {
             .build()
     }
 
-    fun cancel(eventId: Long) {
-        notificationManager.cancel(notificationTag(eventId), NOTIFICATION_ID)
+    fun show(eventId: Long, notificationId: Int) {
+        notificationManager.notify(notificationTag(eventId), notificationId, foregroundNotification(eventId))
+    }
+
+    fun cancelPosted(eventId: Long, notificationId: Int) {
+        notificationManager.cancel(notificationTag(eventId), notificationId)
+    }
+
+    fun cancel(eventId: Long, notificationId: Int) {
+        cancelPosted(eventId, notificationId)
+        notificationManager.cancel(notificationId)
     }
 
     private fun ensureChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             notificationManager.createNotificationChannel(
-                NotificationChannel(CHANNEL_REMINDERS, "服药提醒", NotificationManager.IMPORTANCE_HIGH).apply {
+                NotificationChannel(REMINDER_CHANNEL_ID, "服药提醒", NotificationManager.IMPORTANCE_HIGH).apply {
                     description = "按时服药提醒"
                     setSound(null, null)
                 },
@@ -53,7 +62,6 @@ class NotificationController(context: Context) {
     private fun notificationTag(eventId: Long) = "reminder-$eventId"
 
     companion object {
-        const val CHANNEL_REMINDERS = "carepill_reminders"
-        const val NOTIFICATION_ID = 1
+        const val CHANNEL_REMINDERS = REMINDER_CHANNEL_ID
     }
 }

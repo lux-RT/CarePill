@@ -23,3 +23,20 @@
 ## Limitation
 
 `./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.carepill.family.reminder.ReminderPendingIntentsTest` compiled the instrumentation APK but could not run because no Android device/emulator is connected (`DeviceException: No connected devices`; `adb` is not on PATH). The PendingIntent identity tests are included and packaged but still require a device run.
+
+## Fix round 1
+
+- Serialized `ReminderCoordinator.apply` with a mutex per event ID and returned `ApplyResult`. Concurrent TAKE/EXPIRE can now persist and execute only one winning transition; unrelated event IDs do not share a lock.
+- The receiver starts foreground presentation only for an accepted ALERT result that remains `RINGING` and has healthy notification/exact-alarm permission.
+- Replaced singleton presentation ownership with a process-local per-event owner: notification IDs are allocated per active event, tagged secondary notifications are distinct, foreground ownership promotes to the next event, and ending one event leaves other events sounding/presented.
+- Added a bounded 15-second partial wake-lock handoff from the asynchronous receiver to the service. It is released after service foreground handling, all action/expiry paths, service destruction, and service-start failure.
+- Permission health now combines pre-33 app notification enablement, Android 13 runtime permission, and Android 8 reminder-channel blocking state.
+- Reworked media ownership so the player is assigned before setup, detached before release, and never uses state-sensitive `isPlaying`/`stop` cleanup after a failure.
+- New JVM regressions cover concurrent action serialization, stale/missing ALERT presentation rejection, per-event ownership, pre-33/channel permission blocking, and media setup/error release.
+
+### Fix round 1 verification
+
+- RED captured with the new unresolved pure seams/tests before implementation.
+- Focused GREEN: `./gradlew testDebugUnitTest --tests '*ReminderCoordinatorTest' --tests '*PermissionHealthTest' --tests '*ReminderPresentationOwnershipTest' --tests '*AlarmPlaybackOwnerTest'`.
+- Clean full verification passed: `./gradlew clean testDebugUnitTest lintDebug assembleDebug assembleAndroidTest assembleRelease`.
+- Release merged-manifest check confirmed no INTERNET and retained the required permissions, receivers, and special-use foreground service. Debug APK contains the alarm/icon resources; test APK contains `assets/com.carepill.family.data.local.CarePillDatabase/1.json`.
