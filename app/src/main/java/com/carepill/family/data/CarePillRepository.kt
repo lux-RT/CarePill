@@ -10,6 +10,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 
 interface CarePillRepository {
     fun observeHome(now: Instant, zoneId: ZoneId): Flow<List<HomePlan>>
@@ -30,4 +31,9 @@ interface CarePillRepository {
      * with one non-null reminder-time ID per stored slot.
      */
     suspend fun replacePendingEvents(planId: Long, events: List<DoseEvent>): List<DoseEvent>
+
+    fun observeMembers(): Flow<List<com.carepill.family.core.model.Member>> = emptyFlow()
+    suspend fun recentMedicineNames(limit: Int): List<String> = emptyList()
+    suspend fun createMember(name: String): Long = error("Member creation is not supported")
+    suspend fun archiveMember(id: Long, at: Instant): Unit = error("Member archiving is not supported")
 }

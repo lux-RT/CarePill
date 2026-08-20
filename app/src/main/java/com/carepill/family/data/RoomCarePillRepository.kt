@@ -5,6 +5,7 @@ import com.carepill.family.core.model.DoseEvent
 import com.carepill.family.core.model.HomePlan
 import com.carepill.family.core.model.InstantRange
 import com.carepill.family.core.model.MedicationPlan
+import com.carepill.family.core.model.Member
 import com.carepill.family.core.model.PlanDraft
 import com.carepill.family.core.model.ReminderTimeSlot
 import com.carepill.family.core.schedule.DefaultScheduleCalculator
@@ -13,6 +14,7 @@ import com.carepill.family.core.schedule.ScheduleCalculator
 import com.carepill.family.data.local.CarePillDatabase
 import com.carepill.family.data.local.DoseEventEntity
 import com.carepill.family.data.local.MedicationPlanEntity
+import com.carepill.family.data.local.MemberEntity
 import com.carepill.family.data.local.PlanWithTimes
 import com.carepill.family.data.local.ReminderTimeEntity
 import java.time.DayOfWeek
@@ -112,6 +114,22 @@ class RoomCarePillRepository(
             val ids = database.doseEventDao().replacePendingForPlan(planId, events.map(DoseEvent::toEntity))
             events.zip(ids) { event, id -> event.copy(id = id) }
         }
+
+    override fun observeMembers(): Flow<List<Member>> =
+        database.memberDao().observeActive().map { members -> members.map { Member(it.id, it.name) } }
+
+    override suspend fun recentMedicineNames(limit: Int): List<String> =
+        database.planDao().recentMedicineNames(limit.coerceAtLeast(0))
+
+    override suspend fun createMember(name: String): Long {
+        val normalized = name.trim()
+        require(normalized.isNotEmpty()) { "成员姓名不能为空" }
+        return database.memberDao().insert(MemberEntity(name = normalized))
+    }
+
+    override suspend fun archiveMember(id: Long, at: Instant) {
+        database.memberDao().archive(id, at)
+    }
 }
 
 private fun PlanWithTimes.toModel() = MedicationPlan(

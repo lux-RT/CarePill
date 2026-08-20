@@ -7,6 +7,11 @@ import java.time.LocalTime
 
 enum class FrequencyType { DAILY, WEEKLY }
 
+data class Member(
+    val id: Long,
+    val name: String,
+)
+
 enum class DoseStatus {
     SCHEDULED,
     RINGING,

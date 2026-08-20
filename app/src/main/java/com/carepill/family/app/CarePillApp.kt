@@ -23,17 +23,21 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.carepill.family.feature.plan.PlanEditorScreen
+import com.carepill.family.feature.plan.PlanEditorViewModel
 
 @Composable
 fun CarePillApp(container: AppContainer) {
     // Keep the container in the composition boundary so feature screens can consume it later.
     remember(container) { container }
     val navController = rememberNavController()
-    CarePillNavHost(navController)
+    CarePillNavHost(navController, container)
 }
 
 @Composable
-private fun CarePillNavHost(navController: NavHostController) {
+private fun CarePillNavHost(navController: NavHostController, container: AppContainer) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val bottomDestinations = remember {
@@ -91,7 +95,20 @@ private fun CarePillNavHost(navController: NavHostController) {
                     nullable = true
                 }),
             ) {
-                PlaceholderScreen("编辑用药计划")
+                val planId = it.arguments?.getString("planId")?.toLongOrNull()
+                val editorViewModel: PlanEditorViewModel = viewModel(
+                    key = "plan-editor-${planId ?: "new"}",
+                    factory = object : ViewModelProvider.Factory {
+                        @Suppress("UNCHECKED_CAST")
+                        override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T =
+                            PlanEditorViewModel(
+                                repository = container.repository,
+                                coordinator = container.reminderCoordinator,
+                                planId = planId,
+                            ) as T
+                    },
+                )
+                PlanEditorScreen(editorViewModel) { navController.popBackStack() }
             }
         }
     }

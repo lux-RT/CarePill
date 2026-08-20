@@ -50,6 +50,9 @@ abstract class PlanDao {
     @Query("SELECT * FROM medication_plans ORDER BY createdAt ASC, id ASC")
     abstract suspend fun all(): List<MedicationPlanEntity>
 
+    @Query("SELECT DISTINCT medicineName FROM medication_plans WHERE archivedAt IS NULL ORDER BY updatedAt DESC LIMIT :limit")
+    abstract suspend fun recentMedicineNames(limit: Int): List<String>
+
     @Insert
     protected abstract suspend fun insertPlan(plan: MedicationPlanEntity): Long
 
