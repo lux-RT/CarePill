@@ -154,6 +154,60 @@ class PlanEditorViewModelTest {
         assertEquals(PlanEditorEffect.Close, viewModel.effects.first())
     }
 
+    @Test
+    fun archive_reconciles_the_archived_plan_before_closing() = runTest {
+        val viewModel = viewModel(planId = 17L)
+        runCurrent()
+        viewModel.onEvent(PlanEditorEvent.ArchiveClicked)
+        viewModel.onEvent(PlanEditorEvent.ArchiveConfirmed)
+        runCurrent()
+
+        assertEquals(listOf(17L), fakeCoordinator.reconciledPlans)
+        assertEquals(PlanEditorEffect.Close, viewModel.effects.first())
+    }
+
+    @Test
+    fun retry_after_reconcile_failure_updates_the_same_new_plan() = runTest {
+        val viewModel = viewModel()
+        fakeCoordinator.failNextReconcile = true
+        viewModel.onEvent(PlanEditorEvent.MemberSelected(1L))
+        viewModel.onEvent(PlanEditorEvent.TimeAdded(LocalTime.of(8, 0)))
+        viewModel.onEvent(PlanEditorEvent.MedicineChanged("阿司匹林"))
+        viewModel.onEvent(PlanEditorEvent.Save)
+        runCurrent()
+        viewModel.onEvent(PlanEditorEvent.Save)
+        runCurrent()
+
+        assertEquals(listOf(null, 17L), fakeRepository.saveCalls.map { it.first })
+        assertEquals(2, fakeCoordinator.reconciledPlans.size)
+    }
+
+    @Test
+    fun edit_load_does_not_overwrite_a_quick_user_edit() = runTest {
+        val viewModel = viewModel(planId = 17L)
+        fakeRepository.planGate = kotlinx.coroutines.CompletableDeferred()
+        viewModel.onEvent(PlanEditorEvent.MedicineChanged("用户输入"))
+        fakeRepository.planGate!!.complete(Unit)
+        runCurrent()
+
+        assertEquals("用户输入", viewModel.state.value.medicineName)
+        assertFalse(viewModel.state.value.isLoading)
+        assertTrue(viewModel.state.value.isDirty)
+    }
+
+    @Test
+    fun invalid_validation_preserves_raw_text_fields() = runTest {
+        val viewModel = viewModel()
+        viewModel.onEvent(PlanEditorEvent.MedicineChanged("  "))
+        viewModel.onEvent(PlanEditorEvent.DosageChanged("  1 片  "))
+        viewModel.onEvent(PlanEditorEvent.NoteChanged("  饭后  "))
+        viewModel.onEvent(PlanEditorEvent.Save)
+
+        assertEquals("  ", viewModel.state.value.medicineName)
+        assertEquals("  1 片  ", viewModel.state.value.dosage)
+        assertEquals("  饭后  ", viewModel.state.value.note)
+    }
+
     private lateinit var fakeRepository: FakeRepository
     private lateinit var fakeCoordinator: FakeCoordinator
 
@@ -181,9 +235,14 @@ class PlanEditorViewModelTest {
 
     private class FakeCoordinator : ReminderCoordinator {
         val reconciledPlans = mutableListOf<Long>()
+        var failNextReconcile = false
 
         override suspend fun reconcilePlan(planId: Long, now: Instant, zoneId: ZoneId) {
             reconciledPlans += planId
+            if (failNextReconcile) {
+                failNextReconcile = false
+                error("reconcile failed")
+            }
         }
 
         override suspend fun apply(
@@ -210,6 +269,7 @@ class PlanEditorViewModelTest {
         var lastDraft: PlanDraft? = null
         var saveError: Throwable? = null
         var saveGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+        var planGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
         override fun observeHome(now: Instant, zoneId: ZoneId): Flow<List<HomePlan>> = emptyFlow()
         override fun observeRecords(range: InstantRange, memberId: Long?): Flow<List<DoseEvent>> = emptyFlow()
@@ -224,22 +284,25 @@ class PlanEditorViewModelTest {
         override suspend fun archivePlan(planId: Long, at: Instant) { archivedPlans += planId }
         override suspend fun setPausedDate(planId: Long, date: LocalDate?) = Unit
         override suspend fun activePlans(): List<MedicationPlan> = emptyList()
-        override suspend fun plan(planId: Long): MedicationPlan? = if (planId == 17L) {
-            MedicationPlan(
-                id = 17L,
-                memberId = 1L,
-                memberName = "妈妈",
-                medicineName = "维生素",
-                dosage = "1 片",
-                times = listOf(LocalTime.of(9, 30)),
-                frequency = FrequencyType.DAILY,
-                weekDays = emptySet(),
-                startDate = LocalDate.of(2026, 8, 20),
-                endDate = null,
-                note = "饭后",
-                pausedDate = null,
-            )
-        } else null
+        override suspend fun plan(planId: Long): MedicationPlan? {
+            planGate?.await()
+            return if (planId == 17L) {
+                MedicationPlan(
+                    id = 17L,
+                    memberId = 1L,
+                    memberName = "妈妈",
+                    medicineName = "维生素",
+                    dosage = "1 片",
+                    times = listOf(LocalTime.of(9, 30)),
+                    frequency = FrequencyType.DAILY,
+                    weekDays = emptySet(),
+                    startDate = LocalDate.of(2026, 8, 20),
+                    endDate = null,
+                    note = "饭后",
+                    pausedDate = null,
+                )
+            } else null
+        }
         override suspend fun event(eventId: Long): DoseEvent? = null
         override suspend fun saveEvent(event: DoseEvent): Long = event.id
         override suspend fun pendingEvents(planId: Long): List<DoseEvent> = emptyList()

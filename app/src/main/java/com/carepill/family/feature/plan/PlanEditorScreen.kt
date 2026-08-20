@@ -185,11 +185,11 @@ private fun PlanEditorContent(
             state.errorMessage?.let { Text(it) }
             Button(
                 onClick = { onEvent(PlanEditorEvent.Save) },
-                enabled = !state.isSaving,
+                enabled = !state.isSaving && !state.isLoading,
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("保存用药计划") }
             if (state.isEditing) {
-                TextButton(onClick = { onEvent(PlanEditorEvent.ArchiveClicked) }, enabled = !state.isSaving) {
+                TextButton(onClick = { onEvent(PlanEditorEvent.ArchiveClicked) }, enabled = !state.isSaving && !state.isLoading) {
                     Text("归档用药计划")
                 }
             }

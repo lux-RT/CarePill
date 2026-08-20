@@ -53,10 +53,12 @@ class PlanEditorViewModel(
     private val _state = MutableStateFlow(
         PlanEditorUiState(
             startDate = LocalDate.now(clock.withZone(zoneId)),
+            isLoading = planId != null,
             isEditing = planId != null,
         ),
     )
     val state: StateFlow<PlanEditorUiState> = _state.asStateFlow()
+    private var persistedPlanId: Long? = planId
     private val effectChannel = Channel<PlanEditorEffect>(Channel.BUFFERED)
     val effects = effectChannel.receiveAsFlow()
 
@@ -76,20 +78,31 @@ class PlanEditorViewModel(
         }
         if (planId != null) {
             viewModelScope.launch {
-                repository.plan(planId)?.let { plan ->
+                try {
+                    repository.plan(planId)?.let { plan ->
+                        _state.update { current ->
+                            if (current.isDirty) {
+                                current.copy(isLoading = false)
+                            } else {
+                                current.copy(
+                                    selectedMemberId = plan.memberId,
+                                    medicineName = plan.medicineName,
+                                    dosage = plan.dosage,
+                                    times = plan.times,
+                                    frequency = plan.frequency,
+                                    weekDays = plan.weekDays,
+                                    startDate = plan.startDate,
+                                    endDate = plan.endDate,
+                                    note = plan.note,
+                                    showWeekDays = plan.frequency == FrequencyType.WEEKLY,
+                                    isLoading = false,
+                                )
+                            }
+                        }
+                    } ?: _state.update { it.copy(isLoading = false) }
+                } catch (error: Throwable) {
                     _state.update {
-                        it.copy(
-                            selectedMemberId = plan.memberId,
-                            medicineName = plan.medicineName,
-                            dosage = plan.dosage,
-                            times = plan.times,
-                            frequency = plan.frequency,
-                            weekDays = plan.weekDays,
-                            startDate = plan.startDate,
-                            endDate = plan.endDate,
-                            note = plan.note,
-                            showWeekDays = plan.frequency == FrequencyType.WEEKLY,
-                        )
+                        it.copy(isLoading = false, errorMessage = error.message ?: "加载失败")
                     }
                 }
             }
@@ -120,22 +133,21 @@ class PlanEditorViewModel(
             is PlanEditorEvent.EndDateChanged -> update { it.copy(endDate = event.value) }
             is PlanEditorEvent.NoteChanged -> update { it.copy(note = event.value) }
             PlanEditorEvent.Save -> save()
-            PlanEditorEvent.ArchiveClicked -> if (planId != null) update { it.copy(showArchiveConfirmation = true) }
+            PlanEditorEvent.ArchiveClicked -> if (planId != null && !_state.value.isLoading) {
+                update { it.copy(showArchiveConfirmation = true) }
+            }
             PlanEditorEvent.ArchiveCancelled -> update { it.copy(showArchiveConfirmation = false) }
             PlanEditorEvent.ArchiveConfirmed -> archive()
         }
     }
 
     private fun save() {
-        if (_state.value.isSaving) return
+        if (_state.value.isSaving || _state.value.isLoading) return
         val current = _state.value
         val validation = PlanValidator.validate(current.toDraft())
         if (!validation.isValid) {
             _state.value = current.copy(
                 validation = PlanEditorValidation(validation.errors),
-                medicineName = validation.normalized.medicineName,
-                dosage = validation.normalized.dosage,
-                note = validation.normalized.note,
             )
             return
         }
@@ -149,7 +161,8 @@ class PlanEditorViewModel(
         )
         viewModelScope.launch {
             try {
-                val savedId = repository.savePlan(planId, validation.normalized)
+                val savedId = repository.savePlan(persistedPlanId, validation.normalized)
+                persistedPlanId = savedId
                 coordinator.reconcilePlan(savedId, Instant.now(clock), zoneId)
                 effectChannel.send(PlanEditorEffect.Close)
             } catch (error: Throwable) {
@@ -159,6 +172,7 @@ class PlanEditorViewModel(
     }
 
     private fun createMember(name: String) {
+        update { it.copy(isDirty = true) }
         viewModelScope.launch {
             try {
                 val id = repository.createMember(name)
@@ -170,11 +184,13 @@ class PlanEditorViewModel(
     }
 
     private fun archive() {
-        if (planId == null || _state.value.isSaving) return
+        if (planId == null || _state.value.isSaving || _state.value.isLoading) return
         update { it.copy(showArchiveConfirmation = false, isSaving = true) }
         viewModelScope.launch {
             try {
-                repository.archivePlan(planId, Instant.now(clock))
+                val archivedAt = Instant.now(clock)
+                repository.archivePlan(planId, archivedAt)
+                coordinator.reconcilePlan(planId, archivedAt, zoneId)
                 effectChannel.send(PlanEditorEffect.Close)
             } catch (error: Throwable) {
                 _state.update { it.copy(isSaving = false, errorMessage = error.message ?: "归档失败") }
@@ -195,6 +211,6 @@ class PlanEditorViewModel(
     )
 
     private fun update(transform: (PlanEditorUiState) -> PlanEditorUiState) {
-        _state.value = transform(_state.value)
+        _state.value = transform(_state.value).copy(isDirty = true)
     }
 }

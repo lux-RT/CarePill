@@ -33,7 +33,7 @@ interface MemberDao {
 @Dao
 abstract class PlanDao {
     @Transaction
-    @Query("SELECT * FROM medication_plans WHERE archivedAt IS NULL ORDER BY createdAt ASC, id ASC")
+    @Query("SELECT medication_plans.* FROM medication_plans INNER JOIN members ON members.id = medication_plans.memberId WHERE medication_plans.archivedAt IS NULL AND members.archivedAt IS NULL ORDER BY medication_plans.createdAt ASC, medication_plans.id ASC")
     abstract fun observeActiveWithTimes(): Flow<List<PlanWithTimes>>
 
     @Transaction
@@ -41,17 +41,23 @@ abstract class PlanDao {
     abstract suspend fun getWithTimes(id: Long): PlanWithTimes?
 
     @Transaction
-    @Query("SELECT * FROM medication_plans WHERE archivedAt IS NULL ORDER BY createdAt ASC, id ASC")
+    @Query("SELECT medication_plans.* FROM medication_plans INNER JOIN members ON members.id = medication_plans.memberId WHERE medication_plans.archivedAt IS NULL AND members.archivedAt IS NULL ORDER BY medication_plans.createdAt ASC, medication_plans.id ASC")
     abstract suspend fun activeWithTimes(): List<PlanWithTimes>
 
-    @Query("SELECT * FROM medication_plans WHERE archivedAt IS NULL ORDER BY createdAt ASC, id ASC")
+    @Query("SELECT medication_plans.* FROM medication_plans INNER JOIN members ON members.id = medication_plans.memberId WHERE medication_plans.archivedAt IS NULL AND members.archivedAt IS NULL ORDER BY medication_plans.createdAt ASC, medication_plans.id ASC")
     abstract suspend fun active(): List<MedicationPlanEntity>
 
     @Query("SELECT * FROM medication_plans ORDER BY createdAt ASC, id ASC")
     abstract suspend fun all(): List<MedicationPlanEntity>
 
-    @Query("SELECT DISTINCT medicineName FROM medication_plans WHERE archivedAt IS NULL ORDER BY updatedAt DESC LIMIT :limit")
+    @Query("SELECT DISTINCT medication_plans.medicineName FROM medication_plans INNER JOIN members ON members.id = medication_plans.memberId WHERE medication_plans.archivedAt IS NULL AND members.archivedAt IS NULL ORDER BY medication_plans.updatedAt DESC LIMIT :limit")
     abstract suspend fun recentMedicineNames(limit: Int): List<String>
+
+    @Query("SELECT id FROM medication_plans WHERE memberId = :memberId AND archivedAt IS NULL")
+    abstract suspend fun activeIdsForMember(memberId: Long): List<Long>
+
+    @Query("UPDATE medication_plans SET archivedAt = :at, updatedAt = :at WHERE memberId = :memberId AND archivedAt IS NULL")
+    abstract suspend fun archiveActiveForMember(memberId: Long, at: Instant)
 
     @Insert
     protected abstract suspend fun insertPlan(plan: MedicationPlanEntity): Long
@@ -136,6 +142,9 @@ abstract class DoseEventDao {
         "DELETE FROM dose_events WHERE planId = :planId AND status IN ('SCHEDULED', 'SNOOZED')",
     )
     protected abstract suspend fun deleteReplaceablePendingForPlan(planId: Long)
+
+    @Query("DELETE FROM dose_events WHERE planId IN (:planIds) AND status IN ('SCHEDULED', 'SNOOZED')")
+    abstract suspend fun deleteReplaceablePendingForPlans(planIds: List<Long>)
 
     @Transaction
     open suspend fun replacePendingForPlan(planId: Long, events: List<DoseEventEntity>): List<Long> {

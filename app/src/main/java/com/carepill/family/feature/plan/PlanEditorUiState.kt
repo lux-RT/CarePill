@@ -20,6 +20,8 @@ data class PlanEditorUiState(
     val frequency: FrequencyType = FrequencyType.DAILY,
     val weekDays: Set<DayOfWeek> = emptySet(),
     val startDate: LocalDate,
+    val isLoading: Boolean = false,
+    val isDirty: Boolean = false,
     val endDate: LocalDate? = null,
     val note: String = "",
     val validation: PlanEditorValidation = PlanEditorValidation(),

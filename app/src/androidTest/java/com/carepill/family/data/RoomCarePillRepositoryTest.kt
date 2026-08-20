@@ -123,6 +123,27 @@ class RoomCarePillRepositoryTest {
     }
 
     @Test
+    fun archiving_member_archives_active_plans_retires_replaceable_events_and_keeps_history() = runTest {
+        val memberId = database.memberDao().insert(MemberEntity(name = "爸爸"))
+        val planId = repository.savePlan(null, draft(memberId))
+        val scheduledId = repository.saveEvent(event(planId, DoseStatus.SCHEDULED))
+        val snoozedId = repository.saveEvent(event(planId, DoseStatus.SNOOZED))
+        val ringingId = repository.saveEvent(event(planId, DoseStatus.RINGING))
+        val takenId = repository.saveEvent(event(planId, DoseStatus.TAKEN))
+
+        repository.archiveMember(memberId, now)
+
+        assertTrue(repository.observeMembers().first().isEmpty())
+        assertTrue(repository.activePlans().isEmpty())
+        assertTrue(repository.observeHome(now, zone).first().isEmpty())
+        assertNull(repository.event(scheduledId))
+        assertNull(repository.event(snoozedId))
+        assertEquals(DoseStatus.RINGING, repository.event(ringingId)!!.status)
+        assertEquals(DoseStatus.TAKEN, repository.event(takenId)!!.status)
+        assertEquals(setOf(DoseStatus.RINGING), repository.pendingEvents(planId).map { it.status }.toSet())
+    }
+
+    @Test
     fun repeated_pending_replacement_keeps_one_event_per_reminder_time_with_stable_identity() = runTest {
         val memberId = database.memberDao().insert(MemberEntity(name = "爸爸"))
         val planId = repository.savePlan(null, draft(memberId))

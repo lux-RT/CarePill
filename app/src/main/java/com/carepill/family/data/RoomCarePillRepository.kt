@@ -84,7 +84,9 @@ class RoomCarePillRepository(
         database.planDao().activeWithTimes().map(PlanWithTimes::toModel)
 
     override suspend fun plan(planId: Long): MedicationPlan? =
-        database.planDao().getWithTimes(planId)?.takeIf { it.plan.archivedAt == null }?.toModel()
+        database.planDao().getWithTimes(planId)
+            ?.takeIf { it.plan.archivedAt == null && it.member.archivedAt == null }
+            ?.toModel()
 
     override suspend fun event(eventId: Long): DoseEvent? = database.doseEventDao().get(eventId)?.toModel()
 
@@ -128,7 +130,14 @@ class RoomCarePillRepository(
     }
 
     override suspend fun archiveMember(id: Long, at: Instant) {
-        database.memberDao().archive(id, at)
+        database.withTransaction {
+            val planIds = database.planDao().activeIdsForMember(id)
+            database.memberDao().archive(id, at)
+            database.planDao().archiveActiveForMember(id, at)
+            if (planIds.isNotEmpty()) {
+                database.doseEventDao().deleteReplaceablePendingForPlans(planIds)
+            }
+        }
     }
 }
 
