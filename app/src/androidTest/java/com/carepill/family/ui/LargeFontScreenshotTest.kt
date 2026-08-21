@@ -1,50 +1,40 @@
 package com.carepill.family.ui
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredWidth
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertHasClickAction
-import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.carepill.family.core.model.DoseEvent
-import com.carepill.family.core.model.DoseStatus
+import com.carepill.family.core.model.*
+import com.carepill.family.core.schedule.DoseAction
+import com.carepill.family.data.CarePillRepository
+import com.carepill.family.feature.home.HomeScreen
+import com.carepill.family.feature.home.HomeViewModel
+import com.carepill.family.feature.plan.PlanEditorEvent
+import com.carepill.family.feature.plan.PlanEditorScreen
+import com.carepill.family.feature.plan.PlanEditorViewModel
+import com.carepill.family.feature.records.RecordsScreen
+import com.carepill.family.feature.records.RecordsViewModel
+import com.carepill.family.feature.settings.SettingsScreen
+import com.carepill.family.feature.settings.SettingsViewModel
+import com.carepill.family.reminder.ApplyResult
+import com.carepill.family.reminder.PermissionSnapshot
+import com.carepill.family.reminder.ReconcileCause
 import com.carepill.family.reminder.ReminderScreen
 import com.carepill.family.reminder.ReminderUiState
-import com.carepill.family.ui.components.PrimaryActionButton
-import com.carepill.family.ui.components.StatusLabel
-import com.carepill.family.ui.components.StatusTone
 import com.carepill.family.ui.theme.CarePillTheme
-import java.time.Instant
+import com.carepill.family.reminder.ReminderCoordinator
+import java.time.*
+import kotlinx.coroutines.flow.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -81,109 +71,147 @@ class LargeFontScreenshotTest {
     }
 
     @Test
-    fun all_primary_screens_survive_long_chinese_content_at_320dp_and_two_x_font() {
+    fun actual_home_screen_survives_long_chinese_content_at_320dp_and_two_x_font() {
+        val now = Instant.parse("2026-08-20T00:00:00Z")
+        val zone = ZoneId.of("Asia/Shanghai")
+        val repository = UiFakeRepository(
+            home = flowOf(listOf(
+                HomePlan(
+                    MedicationPlan(
+                        id = 1,
+                        memberId = 1,
+                        memberName = "妈妈（长期照护）",
+                        medicineName = "复方氨酚烷胺缓释胶囊",
+                        dosage = "每次两片，温水送服",
+                        times = listOf(LocalTime.of(8, 30)),
+                        frequency = FrequencyType.DAILY,
+                        weekDays = emptySet(),
+                        startDate = LocalDate.of(2026, 8, 20),
+                        endDate = null,
+                        note = "饭后半小时服用，若胃部不适请先联系家人",
+                        pausedDate = null,
+                    ),
+                    now.plusSeconds(600),
+                ),
+            )),
+        )
+        val viewModel = HomeViewModel(
+            repository,
+            UiFakeCoordinator(),
+            Clock.fixed(now, zone),
+            zone,
+            emptyFlow(),
+        )
+
         composeRule.setContent {
             CarePillTheme {
-                androidx.compose.runtime.CompositionLocalProvider(
+                CompositionLocalProvider(
                     androidx.compose.ui.platform.LocalDensity provides
                         androidx.compose.ui.unit.Density(1f, 2f),
                 ) {
-                    androidx.compose.foundation.layout.Box(
-                        modifier = Modifier.requiredWidth(320.dp),
-                    ) {
-                        LongChineseScreenFixture()
+                    Box(modifier = androidx.compose.ui.Modifier.requiredWidth(320.dp)) {
+                        HomeScreen(viewModel, {}, {}, {})
                     }
                 }
             }
         }
 
+        composeRule.waitForIdle()
         composeRule.onRoot(useUnmergedTree = true).captureToImage()
-        composeRule.onNodeWithText("妈妈（长期照护）").assertIsDisplayed()
-        composeRule.onNodeWithText("复方氨酚烷胺缓释胶囊").assertIsDisplayed()
-        composeRule.onNodeWithText("上个月").assertHasClickAction().assertHeightIsAtLeast(48.dp)
-        composeRule.onNodeWithText("暂停今日提醒").assertIsDisplayed()
-        composeRule.onNodeWithText("移除 08:30").assertHasClickAction().assertHeightIsAtLeast(48.dp)
-        composeRule.onNodeWithText("查看提醒故障帮助").assertHasClickAction().assertHeightIsAtLeast(48.dp)
-        composeRule.onNodeWithText("归档用药计划").performClick()
-        composeRule.onNodeWithText("归档用药计划？").assertIsDisplayed()
-        composeRule.onNodeWithText("取消").performClick()
-        composeRule.onNodeWithText("从备份恢复").performClick()
-        composeRule.onNodeWithText("覆盖现有数据？").assertIsDisplayed()
-        composeRule.onRoot(useUnmergedTree = true).captureToImage()
+        composeRule.onAllNodesWithText("妈妈（长期照护）").assertCountEquals(2)
+        composeRule.onNodeWithText("复方氨酚烷胺缓释胶囊", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("暂停今日提醒").assertIsDisplayed()
     }
 
-    @Composable
-    private fun LongChineseScreenFixture() {
-        var showArchive by remember { mutableStateOf(false) }
-        var showRestore by remember { mutableStateOf(false) }
-        Column(
-            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text("首页", style = androidx.compose.material3.MaterialTheme.typography.headlineMedium)
-            Text("妈妈（长期照护）", style = androidx.compose.material3.MaterialTheme.typography.titleLarge, maxLines = 2)
-            Text("复方氨酚烷胺缓释胶囊", style = androidx.compose.material3.MaterialTheme.typography.bodyLarge, maxLines = 2)
-            Text("备注：饭后半小时服用，若胃部不适请先联系家人", style = androidx.compose.material3.MaterialTheme.typography.bodyLarge, maxLines = 2)
-            Switch(
-                checked = false,
-                onCheckedChange = {},
-                modifier = Modifier.semantics {
-                    contentDescription = "暂停今日提醒"
-                    stateDescription = "今日提醒开启"
-                },
-            )
-            Text("暂停今日提醒")
-            PrimaryActionButton("添加用药计划", {})
+    @Test
+    fun actual_plan_editor_survives_long_fields_and_time_chips_at_two_x_font() {
+        val repository = UiFakeRepository(members = flowOf(listOf(Member(1, "妈妈（长期照护）"))))
+        val viewModel = PlanEditorViewModel(repository, UiFakeCoordinator())
+        viewModel.onEvent(PlanEditorEvent.MedicineChanged("复方氨酚烷胺缓释胶囊"))
+        viewModel.onEvent(PlanEditorEvent.DosageChanged("每次两片，温水送服"))
+        viewModel.onEvent(PlanEditorEvent.TimeAdded(LocalTime.of(8, 30)))
+        viewModel.onEvent(PlanEditorEvent.TimeAdded(LocalTime.of(20, 30)))
+        viewModel.onEvent(PlanEditorEvent.FrequencyChanged(FrequencyType.WEEKLY))
+        viewModel.onEvent(PlanEditorEvent.WeekDayToggled(DayOfWeek.MONDAY))
+        viewModel.onEvent(PlanEditorEvent.NoteChanged("饭后半小时服用，若胃部不适请先联系家人"))
 
-            Text("编辑用药计划", style = androidx.compose.material3.MaterialTheme.typography.headlineSmall)
-            Text("提醒时间")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AssistChip(
-                    onClick = {},
-                    label = { Text("08:30") },
-                    modifier = Modifier.sizeIn(minHeight = 48.dp).semantics { contentDescription = "移除 08:30" },
-                )
-                AssistChip(onClick = {}, label = { Text("20:30") }, modifier = Modifier.sizeIn(minHeight = 48.dp))
+        composeRule.setContent { largeFontBox { PlanEditorScreen(viewModel) {} } }
+        composeRule.waitForIdle()
+        composeRule.onRoot(useUnmergedTree = true).captureToImage()
+        composeRule.onNodeWithText("复方氨酚烷胺缓释胶囊", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("移除 08:30").assertIsDisplayed()
+        composeRule.onNodeWithText("每周日期").assertIsDisplayed()
+        composeRule.onNodeWithText("周一").assertIsDisplayed()
+    }
+
+    @Test
+    fun actual_records_screen_survives_long_snapshot_and_repair_action() {
+        val repository = UiFakeRepository(
+            records = flowOf(listOf(
+                DoseEvent(
+                    id = 7,
+                    planId = 1,
+                    reminderTimeId = 1,
+                    scheduledAt = Instant.parse("2026-08-20T00:30:00Z"),
+                    lastAlertedAt = null,
+                    status = DoseStatus.UNABLE_TO_NOTIFY,
+                    snoozedUntil = null,
+                    confirmedAt = null,
+                    manuallyRecordedAt = null,
+                    unableReason = UnableReason.SCHEDULING_ERROR,
+                    memberNameSnapshot = "妈妈（长期照护）",
+                    medicineNameSnapshot = "复方氨酚烷胺缓释胶囊",
+                    dosageSnapshot = "每次两片，温水送服",
+                    noteSnapshot = "饭后半小时服用，若胃部不适请先联系家人",
+                ),
+            )),
+            members = flowOf(listOf(Member(1, "妈妈（长期照护）"))),
+        )
+        val viewModel = RecordsViewModel(
+            repository,
+            UiFakeCoordinator(),
+            Clock.fixed(Instant.parse("2026-08-20T01:00:00Z"), ZoneId.of("Asia/Shanghai")),
+            { ZoneId.of("Asia/Shanghai") },
+        )
+        composeRule.setContent { largeFontBox { RecordsScreen(viewModel, onRepair = {}) } }
+        composeRule.waitForIdle()
+        composeRule.onRoot(useUnmergedTree = true).captureToImage()
+        composeRule.onNodeWithText("上个月").assertIsDisplayed()
+        composeRule.onNodeWithText("复方氨酚烷胺缓释胶囊").assertIsDisplayed()
+        composeRule.onNodeWithText("未能提醒").assertIsDisplayed()
+        composeRule.onNodeWithText("查看提醒故障帮助").assertIsDisplayed()
+    }
+
+    @Test
+    fun actual_settings_and_onboarding_survive_long_member_and_archive_dialog() {
+        val repository = UiFakeRepository(members = flowOf(listOf(Member(1, "妈妈（长期照护）"))))
+        val viewModel = SettingsViewModel(
+            repository = repository,
+            coordinator = UiFakeCoordinator(),
+            permissionSnapshotProvider = { PermissionSnapshot(false, true, false) },
+        )
+        composeRule.setContent {
+            largeFontBox {
+                SettingsScreen(viewModel = viewModel, onHelpClick = {}, onPermissionSettings = {})
             }
-            OutlinedButton(onClick = {}, modifier = Modifier.sizeIn(minHeight = 48.dp)) { Text("添加提醒时间") }
-            Text("记录", style = androidx.compose.material3.MaterialTheme.typography.headlineMedium)
-            FlowRow(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                PrimaryActionButton("上个月", {})
-                Text("2026年8月")
-                PrimaryActionButton("下个月", {})
-            }
-            StatusLabel("未能提醒", StatusTone.ERROR)
-            PrimaryActionButton("查看提醒故障帮助", {})
-            Text("设置 / 提醒权限", style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("通知权限")
-                StatusLabel("未开启", StatusTone.WARNING)
-            }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("精确闹钟权限")
-                StatusLabel("已开启", StatusTone.SUCCESS)
-            }
-            PrimaryActionButton("导出本地备份", {})
-            PrimaryActionButton("从备份恢复", { showRestore = true })
-            PrimaryActionButton("归档用药计划", { showArchive = true })
         }
-        if (showArchive) {
-            AlertDialog(
-                onDismissRequest = { showArchive = false },
-                title = { Text("归档用药计划？") },
-                text = { Text("归档后将停止未来提醒，但已有服药记录会保留。") },
-                confirmButton = { TextButton(onClick = { showArchive = false }) { Text("确认归档") } },
-                dismissButton = { TextButton(onClick = { showArchive = false }) { Text("取消") } },
-            )
-        }
-        if (showRestore) {
-            AlertDialog(
-                onDismissRequest = { showRestore = false },
-                title = { Text("覆盖现有数据？") },
-                text = { Text("备份包含家人姓名和用药历史等健康数据，请勿公开上传或分享给无关人员。") },
-                confirmButton = { TextButton(onClick = { showRestore = false }) { Text("确认覆盖恢复") } },
-                dismissButton = { TextButton(onClick = { showRestore = false }) { Text("取消") } },
-            )
+        composeRule.waitForIdle()
+        composeRule.onRoot(useUnmergedTree = true).captureToImage()
+        composeRule.onNodeWithText("提醒权限").assertIsDisplayed()
+        composeRule.onNodeWithText("通知").assertIsDisplayed()
+        composeRule.onNodeWithText("妈妈（长期照护）").assertIsDisplayed()
+        composeRule.onNodeWithText("归档").performClick()
+        composeRule.onNodeWithText("归档成员？").assertIsDisplayed()
+    }
+
+    @androidx.compose.runtime.Composable
+    private fun largeFontBox(content: @androidx.compose.runtime.Composable () -> Unit) {
+        CarePillTheme {
+            CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(1f, 2f),
+            ) {
+                Box(modifier = androidx.compose.ui.Modifier.requiredWidth(320.dp)) { content() }
+            }
         }
     }
 
@@ -203,4 +231,34 @@ class LargeFontScreenshotTest {
         dosageSnapshot = "1片",
         noteSnapshot = "饭后服用",
     )
+
+    private class UiFakeRepository(
+        private val home: Flow<List<HomePlan>> = emptyFlow(),
+        private val records: Flow<List<DoseEvent>> = emptyFlow(),
+        private val members: Flow<List<Member>> = emptyFlow(),
+    ) : CarePillRepository {
+        override fun observeHome(now: Instant, zoneId: ZoneId): Flow<List<HomePlan>> = home
+        override fun observeRecords(range: InstantRange, memberId: Long?): Flow<List<DoseEvent>> = records
+        override fun observeMembers(): Flow<List<Member>> = members
+        override fun observeAllMembers(): Flow<List<Member>> = members
+        override suspend fun recentMedicineNames(limit: Int): List<String> = listOf("复方氨酚烷胺缓释胶囊")
+        override suspend fun savePlan(planId: Long?, draft: PlanDraft): Long = planId ?: 1L
+        override suspend fun archivePlan(planId: Long, at: Instant) = Unit
+        override suspend fun setPausedDate(planId: Long, date: LocalDate?) = Unit
+        override suspend fun activePlans(): List<MedicationPlan> = emptyList()
+        override suspend fun plan(planId: Long): MedicationPlan? = null
+        override suspend fun event(eventId: Long): DoseEvent? = null
+        override suspend fun saveEvent(event: DoseEvent): Long = event.id
+        override suspend fun pendingEvents(planId: Long): List<DoseEvent> = emptyList()
+        override suspend fun reminderTimeSlots(planId: Long): List<ReminderTimeSlot> = emptyList()
+        override suspend fun replacePendingEvents(planId: Long, events: List<DoseEvent>): List<DoseEvent> = emptyList()
+    }
+
+    private class UiFakeCoordinator : ReminderCoordinator {
+        override suspend fun reconcilePlan(planId: Long, now: Instant, zoneId: ZoneId) = Unit
+        override suspend fun apply(eventId: Long, action: DoseAction, now: Instant, zoneId: ZoneId): ApplyResult = ApplyResult.Missing
+        override suspend fun pauseToday(planId: Long, date: LocalDate, now: Instant, zoneId: ZoneId) = Unit
+        override suspend fun resumeToday(planId: Long, now: Instant, zoneId: ZoneId) = Unit
+        override suspend fun reconcileAll(now: Instant, zoneId: ZoneId, cause: ReconcileCause) = Unit
+    }
 }
