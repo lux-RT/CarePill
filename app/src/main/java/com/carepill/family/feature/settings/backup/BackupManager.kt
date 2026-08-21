@@ -13,10 +13,12 @@ import com.carepill.family.reminder.ReconcileCause
 import com.carepill.family.reminder.ReminderCoordinator
 import com.carepill.family.reminder.ReminderPresentationStopper
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.CancellationException
 
 sealed interface RestoreResult {
     data object Restored : RestoreResult
@@ -39,6 +41,7 @@ class BackupManager(
 
     suspend fun export(uri: Uri) {
         val text = codec.encode(database.withTransaction { snapshot() })
+        if (text.toByteArray(Charsets.UTF_8).size > MAX_BACKUP_BYTES) throw BackupException.TooLarge()
         contentResolver.openOutputStream(uri, "wt")?.bufferedWriter(Charsets.UTF_8)?.use { it.write(text) }
             ?: throw BackupException.Invalid()
     }
@@ -46,25 +49,33 @@ class BackupManager(
     suspend fun restore(uri: Uri): RestoreResult {
         val backup = read(uri) // No mutation or alarm cancellation before fully decoding and validating.
         val oldEventIds = database.doseEventDao().all().map { it.id }
-        database.withTransaction {
-            database.doseEventDao().clear()
-            database.reminderTimeDao().clear()
-            database.planDao().clear()
-            database.memberDao().clear()
-            database.memberDao().insertAll(backup.members.map { it.toEntity() })
-            database.planDao().insertAll(backup.plans.map { it.toEntity() })
-            database.reminderTimeDao().insertAll(backup.reminderTimes.map { it.toEntity() })
-            database.doseEventDao().insertAll(backup.doseEvents.map { it.toEntity() })
+        val rollbackSnapshot = File.createTempFile("carepill-restore-", ".carepill")
+        try {
+            rollbackSnapshot.writeText(codec.encode(database.withTransaction { snapshot() }), Charsets.UTF_8)
+            database.withTransaction {
+                database.doseEventDao().clear()
+                database.reminderTimeDao().clear()
+                database.planDao().clear()
+                database.memberDao().clear()
+                database.memberDao().insertAll(backup.members.map { it.toEntity() })
+                database.planDao().insertAll(backup.plans.map { it.toEntity() })
+                database.reminderTimeDao().insertAll(backup.reminderTimes.map { it.toEntity() })
+                database.doseEventDao().insertAll(backup.doseEvents.map { it.toEntity() })
+            }
+        } finally {
+            rollbackSnapshot.delete()
         }
+        var warning = false
         oldEventIds.forEach { id ->
-            scheduler.cancelAlert(id)
-            scheduler.cancelExpiry(id)
-            presentationStopper.stop(id)
+            try { scheduler.cancelAlert(id) } catch (error: Throwable) { if (error is CancellationException) throw error; warning = true }
+            try { scheduler.cancelExpiry(id) } catch (error: Throwable) { if (error is CancellationException) throw error; warning = true }
+            try { presentationStopper.stop(id) } catch (error: Throwable) { if (error is CancellationException) throw error; warning = true }
         }
         return try {
             coordinator.reconcileAll(Instant.now(clock), zoneIdProvider(), ReconcileCause.RESTORE)
-            RestoreResult.Restored
-        } catch (_: Throwable) {
+            if (warning) RestoreResult.RestoredWithWarning else RestoreResult.Restored
+        } catch (error: Throwable) {
+            if (error is CancellationException) throw error
             RestoreResult.RestoredWithWarning
         }
     }

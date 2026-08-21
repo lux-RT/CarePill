@@ -36,12 +36,10 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsState()
-    val restoreUri = remember { mutableStateOf<Uri?>(null) }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         uri?.let(viewModel::exportBackup)
     }
     val restoreLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        restoreUri.value = uri
         uri?.let(viewModel::previewRestore)
     }
     Column(
@@ -99,16 +97,15 @@ fun SettingsScreen(
     }
     state.restorePreview?.let { preview ->
         AlertDialog(
-            onDismissRequest = { restoreUri.value = null; viewModel.dismissRestoreConfirmation() },
+            onDismissRequest = viewModel::dismissRestoreConfirmation,
             title = { Text("覆盖现有数据？") },
             text = { Text("将恢复 ${preview.memberCount} 位成员、${preview.planCount} 个用药计划和 ${preview.eventCount} 条记录。此操作会覆盖当前所有本地数据，且无法撤销。") },
             confirmButton = {
                 TextButton(onClick = {
-                    restoreUri.value?.let(viewModel::confirmRestore)
-                    restoreUri.value = null
+                    viewModel.confirmRestore()
                 }) { Text("确认覆盖恢复") }
             },
-            dismissButton = { TextButton(onClick = { restoreUri.value = null; viewModel.dismissRestoreConfirmation() }) { Text("取消") } },
+            dismissButton = { TextButton(onClick = viewModel::dismissRestoreConfirmation) { Text("取消") } },
         )
     }
 }

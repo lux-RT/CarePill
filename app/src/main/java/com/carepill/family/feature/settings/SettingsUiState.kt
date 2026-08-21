@@ -3,6 +3,7 @@ package com.carepill.family.feature.settings
 import com.carepill.family.core.model.Member
 import com.carepill.family.reminder.PermissionSnapshot
 import com.carepill.family.feature.settings.backup.BackupPreview
+import android.net.Uri
 
 enum class PermissionStep {
     NOTIFICATIONS,
@@ -29,5 +30,6 @@ data class SettingsUiState(
     val isBackingUp: Boolean = false,
     val isRestoring: Boolean = false,
     val restorePreview: BackupPreview? = null,
+    val pendingRestoreUri: Uri? = null,
     val backupWarning: String? = null,
 )

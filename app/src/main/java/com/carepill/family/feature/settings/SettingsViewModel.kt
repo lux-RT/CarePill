@@ -60,8 +60,15 @@ class SettingsViewModel(
         )
 
     fun refreshPermissions() {
-        val currentMembers = _state.value.members
-        _state.value = stateFor(permissionSnapshotProvider()).copy(members = currentMembers)
+        val permissions = stateFor(permissionSnapshotProvider())
+        _state.update {
+            it.copy(
+                permissionSnapshot = permissions.permissionSnapshot,
+                permissionStatuses = permissions.permissionStatuses,
+                nextStep = permissions.nextStep,
+                explanation = permissions.explanation,
+            )
+        }
     }
 
     fun onPermissionAction() {
@@ -105,19 +112,20 @@ class SettingsViewModel(
         _state.update { it.copy(isRestoring = true, errorMessage = null, backupWarning = null) }
         viewModelScope.launch {
             runCatching { manager.preview(uri) }
-                .onSuccess { preview -> _state.update { it.copy(isRestoring = false, restorePreview = preview) } }
-                .onFailure { _state.update { it.copy(isRestoring = false, errorMessage = "备份文件无效或无法读取") } }
+                .onSuccess { preview -> _state.update { it.copy(isRestoring = false, restorePreview = preview, pendingRestoreUri = uri) } }
+                .onFailure { _state.update { it.copy(isRestoring = false, pendingRestoreUri = null, errorMessage = "备份文件无效或无法读取") } }
         }
     }
 
     fun dismissRestoreConfirmation() {
-        if (!_state.value.isRestoring) _state.update { it.copy(restorePreview = null) }
+        if (!_state.value.isRestoring) _state.update { it.copy(restorePreview = null, pendingRestoreUri = null) }
     }
 
-    fun confirmRestore(uri: Uri) {
+    fun confirmRestore() {
         val manager = backupManager ?: return
+        val uri = _state.value.pendingRestoreUri ?: return
         if (_state.value.isRestoring || _state.value.restorePreview == null) return
-        _state.update { it.copy(isRestoring = true, restorePreview = null, errorMessage = null, backupWarning = null) }
+        _state.update { it.copy(isRestoring = true, restorePreview = null, pendingRestoreUri = null, errorMessage = null, backupWarning = null) }
         viewModelScope.launch {
             runCatching { manager.restore(uri) }
                 .onSuccess { result ->
@@ -128,7 +136,7 @@ class SettingsViewModel(
                         )
                     }
                 }
-                .onFailure { _state.update { it.copy(isRestoring = false, errorMessage = "恢复失败，现有数据未被覆盖") } }
+                .onFailure { _state.update { it.copy(isRestoring = false, errorMessage = "恢复失败") } }
         }
     }
 
