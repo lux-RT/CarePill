@@ -4,3 +4,8 @@
 /build/
 /app/build/
 /local.properties
+keystore.properties
+*.jks
+*.keystore
+local-signing/
+app/build/outputs/apk/release/*.apk

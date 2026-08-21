@@ -1,4 +1,17 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.io.FileInputStream
+import java.util.Properties
+
+val keystorePropertiesFile = rootProject.file("keystore.properties")
+val keystoreProperties = Properties()
+if (keystorePropertiesFile.isFile) {
+    FileInputStream(keystorePropertiesFile).use(keystoreProperties::load)
+}
+
+fun requiredSigningProperty(name: String): String =
+    keystoreProperties.getProperty(name)?.trim().orEmpty().also {
+        require(it.isNotEmpty()) { "keystore.properties must define a non-empty $name" }
+    }
 
 plugins {
     alias(libs.plugins.android.application)
@@ -16,8 +29,37 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = 1
-        versionName = "1.0"
+        versionName = "1.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        if (keystorePropertiesFile.isFile) {
+            create("releaseLocal") {
+                val configuredStoreFile = rootProject.file(requiredSigningProperty("storeFile"))
+                require(configuredStoreFile.isFile) {
+                    "keystore.properties storeFile does not exist"
+                }
+                storeFile = configuredStoreFile
+                storePassword = requiredSigningProperty("storePassword")
+                keyAlias = requiredSigningProperty("keyAlias")
+                keyPassword = requiredSigningProperty("keyPassword")
+            }
+        }
+    }
+
+    buildTypes {
+        getByName("release") {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+            if (keystorePropertiesFile.isFile) {
+                signingConfig = signingConfigs.getByName("releaseLocal")
+            }
+        }
     }
 
     buildFeatures {
