@@ -12,19 +12,35 @@ import com.carepill.family.data.local.MedicationPlanEntity
 import com.carepill.family.data.local.MemberEntity
 import com.carepill.family.data.local.ReminderTimeEntity
 import com.carepill.family.core.schedule.DoseAction
+import com.carepill.family.core.model.DoseEvent
+import com.carepill.family.core.model.HomePlan
+import com.carepill.family.core.model.InstantRange
+import com.carepill.family.core.model.MedicationPlan
+import com.carepill.family.core.model.PlanDraft
+import com.carepill.family.core.model.ReminderTimeSlot
+import com.carepill.family.data.CarePillRepository
 import com.carepill.family.reminder.AlarmScheduler
 import com.carepill.family.reminder.ApplyResult
+import com.carepill.family.reminder.DefaultReminderCoordinator
 import com.carepill.family.reminder.ReconcileCause
 import com.carepill.family.reminder.ReminderCoordinator
+import com.carepill.family.reminder.ReminderOperationGate
 import com.carepill.family.reminder.ScheduleResult
+import com.carepill.family.core.schedule.DefaultReminderStateMachine
+import com.carepill.family.core.schedule.DefaultScheduleCalculator
 import java.io.File
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -70,11 +86,127 @@ class BackupManagerTest {
         assertTrue(scheduler.cancelled.isEmpty())
     }
 
-    private fun manager() = BackupManager(
+    @Test fun room_failure_after_clear_rolls_back_and_cleans_private_snapshot() = runTest {
+        seed(archived = false)
+        manager().export(Uri.fromFile(file))
+        val before = database.doseEventDao().all()
+        var snapshot: File? = null
+        val error = runCatching {
+            manager(
+                hooks = BackupRestoreHooks(
+                    onRollbackSnapshotCreated = { path ->
+                        snapshot = path
+                        assertTrue(path.exists())
+                    },
+                    afterTablesCleared = { error("injected transaction failure") },
+                ),
+            ).restore(Uri.fromFile(file))
+        }.exceptionOrNull()
+
+        assertTrue(error is IllegalStateException)
+        assertEquals(before, database.doseEventDao().all())
+        assertTrue(snapshot != null)
+        assertFalse(snapshot!!.exists())
+    }
+
+    @Test fun successful_restore_cleans_private_snapshot() = runTest {
+        seed(archived = false)
+        manager().export(Uri.fromFile(file))
+        var snapshot: File? = null
+
+        assertEquals(
+            RestoreResult.Restored,
+            manager(hooks = BackupRestoreHooks(onRollbackSnapshotCreated = { path ->
+                snapshot = path
+                assertTrue(path.exists())
+            })).restore(Uri.fromFile(file)),
+        )
+
+        assertTrue(snapshot != null)
+        assertFalse(snapshot!!.exists())
+    }
+
+    @Test fun post_commit_cleanup_continues_after_alarm_and_presentation_failures() = runTest {
+        seed(archived = false)
+        manager().export(Uri.fromFile(file))
+        val failures = RecordingScheduler(failAlertCancellation = true)
+        val stopped = mutableListOf<Long>()
+        val result = manager(
+            scheduler = failures,
+            presentationStopper = com.carepill.family.reminder.ReminderPresentationStopper {
+                stopped += it
+                error("injected presentation failure")
+            },
+        ).restore(Uri.fromFile(file))
+
+        assertEquals(RestoreResult.RestoredWithWarning, result)
+        assertEquals(listOf(17L), failures.cancelledExpiry)
+        assertEquals(listOf(17L), stopped)
+        assertEquals(listOf(ReconcileCause.RESTORE), coordinator.causes)
+    }
+
+    @Test fun reconcile_failure_is_reported_with_restore_cause() = runTest {
+        seed(archived = false)
+        manager().export(Uri.fromFile(file))
+        val failingCoordinator = RecordingCoordinator(failReconcile = true)
+
+        assertEquals(RestoreResult.RestoredWithWarning, manager(coordinator = failingCoordinator).restore(Uri.fromFile(file)))
+        assertEquals(listOf(ReconcileCause.RESTORE), failingCoordinator.causes)
+    }
+
+    @Test fun coordinator_operations_wait_for_restore_gate_without_nested_deadlock() = runTest {
+        seed(archived = false)
+        manager().export(Uri.fromFile(file))
+        val gate = ReminderOperationGate()
+        val reachedClear = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val repository = GateRepository()
+        val defaultCoordinator = DefaultReminderCoordinator(
+            repository,
+            DefaultScheduleCalculator(),
+            DefaultReminderStateMachine(),
+            RecordingScheduler(),
+            operationGate = gate,
+        )
+        val restore = async {
+            manager(
+                coordinator = defaultCoordinator,
+                operationGate = gate,
+                hooks = BackupRestoreHooks(afterTablesCleared = {
+                    reachedClear.complete(Unit)
+                    release.await()
+                }),
+            ).restore(Uri.fromFile(file))
+        }
+        reachedClear.await()
+        val apply = async { defaultCoordinator.apply(999L, DoseAction.Alert, Instant.now(), ZoneId.of("UTC")) }
+        val reconcile = async { defaultCoordinator.reconcilePlan(999L, Instant.now(), ZoneId.of("UTC")) }
+        kotlinx.coroutines.yield()
+
+        assertFalse(repository.entered)
+        release.complete(Unit)
+        withTimeout(5_000) {
+            restore.await()
+            apply.await()
+            reconcile.await()
+        }
+        assertTrue(repository.entered)
+    }
+
+    private fun manager(
+        coordinator: ReminderCoordinator = this.coordinator,
+        scheduler: AlarmScheduler = this.scheduler,
+        presentationStopper: com.carepill.family.reminder.ReminderPresentationStopper = com.carepill.family.reminder.ReminderPresentationStopper { },
+        operationGate: ReminderOperationGate = ReminderOperationGate(),
+        hooks: BackupRestoreHooks = BackupRestoreHooks(),
+    ) = BackupManager(
         ApplicationProvider.getApplicationContext<android.content.Context>().contentResolver,
         database,
         coordinator,
         scheduler,
+        presentationStopper,
+        operationGate = operationGate,
+        hooks = hooks,
     )
 
     private suspend fun seed(archived: Boolean) {
@@ -86,19 +218,47 @@ class BackupManagerTest {
         database.doseEventDao().insertAll(listOf(DoseEventEntity(17, 11, 13, Instant.ofEpochMilli(1_770_000_000_000), null, DoseStatus.TAKEN, null, Instant.ofEpochMilli(1_770_000_100_000), null, null, "爸爸", "阿司匹林", "100mg", "饭后服用")))
     }
 
-    private class RecordingScheduler : AlarmScheduler {
+    private class RecordingScheduler(private val failAlertCancellation: Boolean = false) : AlarmScheduler {
         val cancelled = mutableListOf<Long>()
+        val cancelledExpiry = mutableListOf<Long>()
         override suspend fun scheduleAlert(eventId: Long, at: Instant) = ScheduleResult.Scheduled
         override suspend fun scheduleExpiry(eventId: Long, at: Instant) = ScheduleResult.Scheduled
-        override suspend fun cancelAlert(eventId: Long) { cancelled += eventId }
-        override suspend fun cancelExpiry(eventId: Long) { cancelled += eventId }
+        override suspend fun cancelAlert(eventId: Long) {
+            if (failAlertCancellation) error("injected alarm failure")
+            cancelled += eventId
+        }
+        override suspend fun cancelExpiry(eventId: Long) {
+            cancelled += eventId
+            cancelledExpiry += eventId
+        }
     }
 
-    private class RecordingCoordinator : ReminderCoordinator {
+    private class RecordingCoordinator(private val failReconcile: Boolean = false) : ReminderCoordinator {
+        val causes = mutableListOf<ReconcileCause>()
         override suspend fun reconcilePlan(planId: Long, now: Instant, zoneId: ZoneId) = Unit
         override suspend fun apply(eventId: Long, action: DoseAction, now: Instant, zoneId: ZoneId) = ApplyResult.Missing
         override suspend fun pauseToday(planId: Long, date: LocalDate, now: Instant, zoneId: ZoneId) = Unit
         override suspend fun resumeToday(planId: Long, now: Instant, zoneId: ZoneId) = Unit
-        override suspend fun reconcileAll(now: Instant, zoneId: ZoneId, cause: ReconcileCause) = Unit
+        override suspend fun reconcileAll(now: Instant, zoneId: ZoneId, cause: ReconcileCause) {
+            causes += cause
+            if (failReconcile) error("injected reconcile failure")
+        }
+    }
+
+    private class GateRepository : CarePillRepository {
+        var entered = false
+        private fun enter() { entered = true }
+        override fun observeHome(now: Instant, zoneId: ZoneId) = kotlinx.coroutines.flow.emptyFlow<List<HomePlan>>()
+        override fun observeRecords(range: InstantRange, memberId: Long?) = kotlinx.coroutines.flow.emptyFlow<List<DoseEvent>>()
+        override suspend fun savePlan(planId: Long?, draft: PlanDraft): Long { enter(); return 0 }
+        override suspend fun archivePlan(planId: Long, at: Instant) { enter() }
+        override suspend fun setPausedDate(planId: Long, date: LocalDate?) { enter() }
+        override suspend fun activePlans(): List<MedicationPlan> { enter(); return emptyList() }
+        override suspend fun plan(planId: Long): MedicationPlan? { enter(); return null }
+        override suspend fun event(eventId: Long): DoseEvent? { enter(); return null }
+        override suspend fun saveEvent(event: DoseEvent): Long { enter(); return 0 }
+        override suspend fun pendingEvents(planId: Long): List<DoseEvent> { enter(); return emptyList() }
+        override suspend fun reminderTimeSlots(planId: Long): List<ReminderTimeSlot> { enter(); return emptyList() }
+        override suspend fun replacePendingEvents(planId: Long, events: List<DoseEvent>): List<DoseEvent> { enter(); return emptyList() }
     }
 }

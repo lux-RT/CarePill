@@ -16,6 +16,7 @@ import com.carepill.family.reminder.ReminderOperationGate
 import com.carepill.family.reminder.ReminderCoordinatorInsideGate
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -27,7 +28,7 @@ sealed interface RestoreResult {
     data object RestoredWithWarning : RestoreResult
 }
 
-class BackupManager(
+class BackupManager internal constructor(
     private val contentResolver: ContentResolver,
     private val database: CarePillDatabase,
     private val coordinator: ReminderCoordinator,
@@ -37,6 +38,7 @@ class BackupManager(
     private val zoneIdProvider: () -> ZoneId = ZoneId::systemDefault,
     private val codec: BackupCodec = BackupCodec(),
     private val operationGate: ReminderOperationGate = ReminderOperationGate(),
+    private val hooks: BackupRestoreHooks = BackupRestoreHooks(),
 ) {
     suspend fun preview(uri: Uri): BackupPreview = read(uri).let { backup ->
         BackupPreview(Instant.ofEpochMilli(backup.exportedAtEpochMillis), backup.members.size, backup.plans.size, backup.doseEvents.size)
@@ -44,8 +46,8 @@ class BackupManager(
 
     suspend fun export(uri: Uri) {
         val text = codec.encode(database.withTransaction { snapshot() })
-        if (text.toByteArray(Charsets.UTF_8).size > MAX_BACKUP_BYTES) throw BackupException.TooLarge()
-        contentResolver.openOutputStream(uri, "wt")?.bufferedWriter(Charsets.UTF_8)?.use { it.write(text) }
+        val bytes = BackupPayloadBounds.encoded(text)
+        contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) }
             ?: throw BackupException.Invalid()
     }
 
@@ -56,12 +58,14 @@ class BackupManager(
         val oldEventIds = database.doseEventDao().all().map { it.id }
         val rollbackSnapshot = File.createTempFile("carepill-restore-", ".carepill")
         try {
-            rollbackSnapshot.writeText(codec.encode(database.withTransaction { snapshot() }), Charsets.UTF_8)
+            rollbackSnapshot.writeBytes(BackupPayloadBounds.encoded(codec.encode(database.withTransaction { snapshot() })))
+            hooks.onRollbackSnapshotCreated(rollbackSnapshot)
             database.withTransaction {
                 database.doseEventDao().clear()
                 database.reminderTimeDao().clear()
                 database.planDao().clear()
                 database.memberDao().clear()
+                hooks.afterTablesCleared()
                 database.memberDao().insertAll(backup.members.map { it.toEntity() })
                 database.planDao().insertAll(backup.plans.map { it.toEntity() })
                 database.reminderTimeDao().insertAll(backup.reminderTimes.map { it.toEntity() })
@@ -89,18 +93,7 @@ class BackupManager(
     }
 
     private suspend fun read(uri: Uri): CarePillBackup = try {
-        val bytes = contentResolver.openInputStream(uri)?.use { input ->
-            ByteArrayOutputStream().use { output ->
-                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                while (true) {
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    if (output.size() + count > MAX_BACKUP_BYTES) throw BackupException.TooLarge()
-                    output.write(buffer, 0, count)
-                }
-                output.toByteArray()
-            }
-        } ?: throw BackupException.Invalid()
+        val bytes = contentResolver.openInputStream(uri)?.use(BackupPayloadBounds::read) ?: throw BackupException.Invalid()
         codec.decode(bytes.toString(Charsets.UTF_8))
     } catch (error: BackupException) {
         throw error
@@ -116,7 +109,30 @@ class BackupManager(
         doseEvents = database.doseEventDao().all().map(DoseEventEntity::toBackup),
     )
 
-    private companion object { const val MAX_BACKUP_BYTES = 10 * 1024 * 1024 }
+}
+
+internal class BackupRestoreHooks(
+    val onRollbackSnapshotCreated: (File) -> Unit = {},
+    val afterTablesCleared: suspend () -> Unit = {},
+)
+
+internal object BackupPayloadBounds {
+    const val MAX_BYTES = 10 * 1024 * 1024
+
+    fun encoded(text: String): ByteArray = text.toByteArray(Charsets.UTF_8).also { bytes ->
+        if (bytes.size > MAX_BYTES) throw BackupException.TooLarge()
+    }
+
+    fun read(input: InputStream): ByteArray = ByteArrayOutputStream().use { output ->
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            if (output.size().toLong() + count > MAX_BYTES) throw BackupException.TooLarge()
+            output.write(buffer, 0, count)
+        }
+        output.toByteArray()
+    }
 }
 
 private fun MemberEntity.toBackup() = MemberBackup(id, name, createdAt.toEpochMilli(), archivedAt?.toEpochMilli())

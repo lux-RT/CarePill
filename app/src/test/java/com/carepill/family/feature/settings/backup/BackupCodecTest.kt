@@ -2,6 +2,7 @@ package com.carepill.family.feature.settings.backup
 
 import com.carepill.family.core.model.DoseStatus
 import com.carepill.family.core.model.FrequencyType
+import java.io.ByteArrayInputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -56,6 +57,25 @@ class BackupCodecTest {
         assertTrue(runCatching { codec.encode(fixture().copy(plans = listOf(fixture().plans.single().copy(archivedAtEpochMillis = null)))) }.exceptionOrNull() is BackupException.Invalid)
         assertTrue(runCatching { codec.encode(fixture().copy(members = listOf(fixture().members.single().copy(name = "")))) }.exceptionOrNull() is BackupException.Invalid)
         assertTrue(runCatching { codec.encode(fixture().copy(plans = listOf(fixture().plans.single().copy(endDate = "2025-01-01")))) }.exceptionOrNull() is BackupException.Invalid)
+    }
+
+    @Test fun exact_payload_limit_is_accepted_and_one_byte_over_is_rejected() {
+        val exact = BackupPayloadBounds.encoded("x".repeat(BackupPayloadBounds.MAX_BYTES))
+
+        assertEquals(BackupPayloadBounds.MAX_BYTES, exact.size)
+        assertTrue(runCatching { BackupPayloadBounds.encoded("x".repeat(BackupPayloadBounds.MAX_BYTES + 1)) }.exceptionOrNull() is BackupException.TooLarge)
+    }
+
+    @Test fun bounded_reader_uses_the_same_limit_as_export_encoding() {
+        assertEquals(
+            BackupPayloadBounds.MAX_BYTES,
+            BackupPayloadBounds.read(ByteArrayInputStream(ByteArray(BackupPayloadBounds.MAX_BYTES))).size,
+        )
+        assertTrue(
+            runCatching {
+                BackupPayloadBounds.read(ByteArrayInputStream(ByteArray(BackupPayloadBounds.MAX_BYTES + 1)))
+            }.exceptionOrNull() is BackupException.TooLarge,
+        )
     }
 
     private fun fixture() = CarePillBackup(
