@@ -120,6 +120,9 @@ class RoomCarePillRepository(
     override fun observeMembers(): Flow<List<Member>> =
         database.memberDao().observeActive().map { members -> members.map { Member(it.id, it.name) } }
 
+    override fun observeAllMembers(): Flow<List<Member>> =
+        database.memberDao().observeAll().map { members -> members.map { Member(it.id, it.name) } }
+
     override suspend fun recentMedicineNames(limit: Int): List<String> =
         database.planDao().recentMedicineNames(limit.coerceAtLeast(0))
 

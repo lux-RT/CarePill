@@ -32,6 +32,8 @@ import com.carepill.family.feature.home.HomeViewModel
 import com.carepill.family.reminder.PermissionSnapshot
 import com.carepill.family.feature.plan.PlanEditorScreen
 import com.carepill.family.feature.plan.PlanEditorViewModel
+import com.carepill.family.feature.records.RecordsScreen
+import com.carepill.family.feature.records.RecordsViewModel
 
 @Composable
 fun CarePillApp(container: AppContainer) {
@@ -106,7 +108,18 @@ private fun CarePillNavHost(navController: NavHostController, container: AppCont
                 )
             }
             composable(Destination.Records.route) {
-                PlaceholderScreen("服药记录")
+                val recordsViewModel: RecordsViewModel = viewModel(
+                    key = "records",
+                    factory = object : ViewModelProvider.Factory {
+                        @Suppress("UNCHECKED_CAST")
+                        override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T =
+                            RecordsViewModel(
+                                repository = container.repository,
+                                coordinator = container.reminderCoordinator,
+                            ) as T
+                    },
+                )
+                RecordsScreen(recordsViewModel)
             }
             composable(Destination.Settings.route) {
                 PlaceholderScreen("提醒权限")

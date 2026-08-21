@@ -20,6 +20,9 @@ interface MemberDao {
     @Query("SELECT * FROM members ORDER BY createdAt ASC, id ASC")
     suspend fun all(): List<MemberEntity>
 
+    @Query("SELECT * FROM members ORDER BY createdAt ASC, id ASC")
+    fun observeAll(): Flow<List<MemberEntity>>
+
     @Insert
     suspend fun insert(entity: MemberEntity): Long
 
