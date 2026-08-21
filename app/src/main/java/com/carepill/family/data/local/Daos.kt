@@ -164,6 +164,9 @@ abstract class DoseEventDao {
     )
     protected abstract suspend fun deleteReplaceablePendingForPlan(planId: Long)
 
+    @Query("DELETE FROM dose_events WHERE planId = :planId AND status IN ('SCHEDULED', 'SNOOZED') AND id NOT IN (:keptIds)")
+    protected abstract suspend fun deleteReplaceablePendingForPlanExcept(planId: Long, keptIds: Set<Long>)
+
     @Query("DELETE FROM dose_events WHERE planId IN (:planIds) AND status IN ('SCHEDULED', 'SNOOZED')")
     abstract suspend fun deleteReplaceablePendingForPlans(planIds: List<Long>)
 
@@ -176,6 +179,17 @@ abstract class DoseEventDao {
     @Transaction
     open suspend fun replacePendingForPlan(planId: Long, events: List<DoseEventEntity>): List<Long> {
         deleteReplaceablePendingForPlan(planId)
+        return events.map { insert(it) }
+    }
+
+    @Transaction
+    open suspend fun replacePendingForPlanPreserving(
+        planId: Long,
+        keptIds: Set<Long>,
+        events: List<DoseEventEntity>,
+    ): List<Long> {
+        if (keptIds.isEmpty()) deleteReplaceablePendingForPlan(planId)
+        else deleteReplaceablePendingForPlanExcept(planId, keptIds)
         return events.map { insert(it) }
     }
 }

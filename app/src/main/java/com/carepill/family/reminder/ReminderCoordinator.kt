@@ -12,6 +12,7 @@ import com.carepill.family.data.CarePillRepository
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.Duration
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -69,6 +70,7 @@ class DefaultReminderCoordinator(
     private val scheduler: AlarmScheduler,
     private val presentationStopper: ReminderPresentationStopper = ReminderPresentationStopper { },
     private val operationGate: ReminderOperationGate = ReminderOperationGate(),
+    private val permissionProvider: ReminderPermissionProvider = ReminderPermissionProvider.Healthy,
 ) : ReminderCoordinator, ReminderCoordinatorInsideGate {
     private val eventActionLocks = Array(EVENT_LOCK_STRIPES) { Mutex() }
 
@@ -112,7 +114,12 @@ class DefaultReminderCoordinator(
     override suspend fun apply(eventId: Long, action: DoseAction, now: Instant, zoneId: ZoneId): ApplyResult = operationGate.exclusive {
         eventActionLock(eventId).withLock {
             val event = repository.event(eventId) ?: return@withLock ApplyResult.Missing
-            val transition = stateMachine.transition(event, action, now)
+            val effectiveAction = if (action == DoseAction.Alert) {
+                permissionProvider.snapshot().blockingReason()?.let(DoseAction::Unable) ?: action
+            } else {
+                action
+            }
+            val transition = stateMachine.transition(event, effectiveAction, now)
             if (transition.event == event) return@withLock ApplyResult.Ignored(event)
 
             repository.saveEvent(transition.event)
@@ -146,8 +153,70 @@ class DefaultReminderCoordinator(
     override suspend fun reconcileAllInsideGate(now: Instant, zoneId: ZoneId, cause: ReconcileCause) = reconcileAllUnlocked(now, zoneId, cause)
     private suspend fun reconcileAllUnlocked(now: Instant, zoneId: ZoneId, cause: ReconcileCause) {
         repository.activePlans().sortedBy { it.id }.forEach { plan ->
-            reconcilePlanUnlocked(plan.id, now, zoneId)
+            reconcileSystemPlan(plan, now, zoneId, cause)
         }
+    }
+
+    /** Rebuild only the slots that do not already own a live alert. */
+    private suspend fun reconcileSystemPlan(
+        plan: MedicationPlan,
+        now: Instant,
+        zoneId: ZoneId,
+        cause: ReconcileCause,
+    ) {
+        val kept = mutableListOf<DoseEvent>()
+        val permissionReason = permissionProvider.snapshot().blockingReason()
+        val pending = repository.pendingEvents(plan.id)
+
+        val occupiedSlots = mutableSetOf<Long>()
+        pending.filter { it.status == DoseStatus.RINGING }.forEach { event ->
+            val alertedAt = event.lastAlertedAt ?: event.scheduledAt
+            val deadline = alertedAt.plusSeconds(EXPIRY_SECONDS)
+            if (deadline <= now) {
+                finalizeForRecovery(event, DoseAction.Expire, now)
+            } else if (scheduleRecoveryExpiry(event, deadline, now, zoneId)) {
+                kept += event
+                event.reminderTimeId?.let(occupiedSlots::add)
+            }
+        }
+
+        pending.filter { it.status in REPLACEABLE_STATUSES }
+            .sortedWith(compareBy<DoseEvent> { if (it.status == DoseStatus.SNOOZED) 0 else 1 }.thenBy { it.scheduledAt }.thenBy { it.id })
+            .forEach { event ->
+            if (event.reminderTimeId in occupiedSlots) {
+                cancelAlarms(event)
+                return@forEach
+            }
+            val alertAt = if (event.status == DoseStatus.SNOOZED) event.snoozedUntil ?: event.scheduledAt else event.scheduledAt
+            when {
+                alertAt > now && event.status == DoseStatus.SNOOZED -> {
+                    scheduler.cancelAlert(event.id)
+                    scheduler.cancelExpiry(event.id)
+                    if (scheduleRecoveryAlert(event, alertAt, now, zoneId)) {
+                        kept += event
+                        event.reminderTimeId?.let(occupiedSlots::add)
+                    }
+                }
+                alertAt > now -> cancelAlarms(event)
+                permissionReason != null -> finalizeForRecovery(event, DoseAction.Unable(permissionReason), now)
+                cause == ReconcileCause.BOOT && Duration.between(alertAt, now) <= BOOT_GRACE -> {
+                    scheduler.cancelAlert(event.id)
+                    scheduler.cancelExpiry(event.id)
+                    if (scheduleRecoveryAlert(event, now, now, zoneId)) {
+                        kept += event
+                        event.reminderTimeId?.let(occupiedSlots::add)
+                    }
+                }
+                cause == ReconcileCause.BOOT -> finalizeForRecovery(event, DoseAction.Unable(com.carepill.family.core.model.UnableReason.DEVICE_OFF), now)
+                else -> finalizeForRecovery(event, DoseAction.Unable(com.carepill.family.core.model.UnableReason.SCHEDULING_ERROR), now)
+            }
+        }
+
+        val replacement = repository.reminderTimeSlots(plan.id)
+            .filterNot { it.id in occupiedSlots }
+            .mapNotNull { slot -> nextEvent(plan, slot, now, zoneId) }
+        val saved = repository.replacePendingEventsPreserving(plan.id, kept.mapTo(mutableSetOf()) { it.id }, replacement)
+        saved.forEach { event -> scheduleAlert(event, event.scheduledAt, now, zoneId) }
     }
 
     private suspend fun executeEffects(
@@ -176,7 +245,7 @@ class DefaultReminderCoordinator(
     }
 
     private suspend fun scheduleAlert(event: DoseEvent, at: Instant, now: Instant, zoneId: ZoneId): Boolean =
-        when (val result = scheduler.scheduleAlert(event.id, at)) {
+        when (val result = permissionProvider.snapshot().blockingReason()?.let(ScheduleResult::Unavailable) ?: scheduler.scheduleAlert(event.id, at)) {
             ScheduleResult.Scheduled -> true
             is ScheduleResult.Unavailable -> {
                 recordUnavailable(event, result.reason, now, zoneId)
@@ -192,6 +261,32 @@ class DefaultReminderCoordinator(
                 false
             }
         }
+
+    private suspend fun scheduleRecoveryAlert(event: DoseEvent, at: Instant, now: Instant, zoneId: ZoneId): Boolean =
+        when (val result = permissionProvider.snapshot().blockingReason()?.let(ScheduleResult::Unavailable) ?: scheduler.scheduleAlert(event.id, at)) {
+            ScheduleResult.Scheduled -> true
+            is ScheduleResult.Unavailable -> {
+                finalizeForRecovery(event, DoseAction.Unable(result.reason), now)
+                false
+            }
+        }
+
+    private suspend fun scheduleRecoveryExpiry(event: DoseEvent, at: Instant, now: Instant, zoneId: ZoneId): Boolean =
+        when (val result = scheduler.scheduleExpiry(event.id, at)) {
+            ScheduleResult.Scheduled -> true
+            is ScheduleResult.Unavailable -> {
+                finalizeForRecovery(event, DoseAction.Unable(result.reason), now)
+                false
+            }
+        }
+
+    private suspend fun finalizeForRecovery(event: DoseEvent, action: DoseAction, now: Instant) {
+        val transition = stateMachine.transition(event, action, now)
+        if (transition.event == event) return
+        repository.saveEvent(transition.event)
+        cancelAlarms(event)
+        presentationStopper.stop(event.id)
+    }
 
     private suspend fun recordUnavailable(
         event: DoseEvent,
@@ -248,6 +343,8 @@ class DefaultReminderCoordinator(
 
     private companion object {
         const val EVENT_LOCK_STRIPES = 64
+        const val EXPIRY_SECONDS = 30 * 60L
+        val BOOT_GRACE: Duration = Duration.ofMinutes(30)
         val REPLACEABLE_STATUSES = setOf(DoseStatus.SCHEDULED, DoseStatus.SNOOZED)
     }
 

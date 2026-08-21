@@ -15,33 +15,44 @@ import kotlinx.coroutines.launch
 class SystemEventReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val pendingResult = goAsync()
-        val cause = intent.action.toReconcileCause() ?: run {
+        val cause = reconcileCauseForAction(intent.action) ?: run {
             pendingResult.finish()
             return
         }
         val appContext = context.applicationContext
-        receiverScope.launch {
-            try {
+        launchReceiverWork(receiverScope, pendingResult::finish) {
                 (appContext as? CarePillApplication)?.reminderCoordinator?.reconcileAll(
                     Instant.now(),
                     ZoneId.systemDefault(),
                     cause,
                 )
-            } finally {
-                pendingResult.finish()
-            }
         }
-    }
-
-    private fun String?.toReconcileCause(): ReconcileCause? = when (this) {
-        Intent.ACTION_BOOT_COMPLETED -> ReconcileCause.BOOT
-        Intent.ACTION_TIME_CHANGED -> ReconcileCause.TIME_CHANGED
-        Intent.ACTION_TIMEZONE_CHANGED -> ReconcileCause.TIMEZONE_CHANGED
-        AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED -> ReconcileCause.EXACT_ALARM_GRANTED
-        else -> null
     }
 
     private companion object {
         val receiverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    }
+}
+
+/** Kept pure so protected broadcast mapping can be verified without a process or clock. */
+fun reconcileCauseForAction(action: String?): ReconcileCause? = when (action) {
+    Intent.ACTION_BOOT_COMPLETED -> ReconcileCause.BOOT
+    Intent.ACTION_TIME_CHANGED -> ReconcileCause.TIME_CHANGED
+    Intent.ACTION_TIMEZONE_CHANGED -> ReconcileCause.TIMEZONE_CHANGED
+    AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED -> ReconcileCause.EXACT_ALARM_GRANTED
+    else -> null
+}
+
+internal fun launchReceiverWork(
+    scope: CoroutineScope,
+    finish: () -> Unit,
+    work: suspend () -> Unit,
+) {
+    scope.launch {
+        try {
+            work()
+        } finally {
+            finish()
+        }
     }
 }

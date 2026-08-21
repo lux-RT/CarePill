@@ -10,6 +10,15 @@ import com.carepill.family.core.model.UnableReason
 
 enum class PresentationMode { FULL_SCREEN, NOTIFICATION_ONLY }
 
+/** A pure seam so reminder decisions use one permission snapshot per operation. */
+fun interface ReminderPermissionProvider {
+    fun snapshot(): PermissionSnapshot
+
+    companion object {
+        val Healthy = ReminderPermissionProvider { PermissionSnapshot(true, true, true) }
+    }
+}
+
 data class PermissionSnapshot(
     val notifications: Boolean,
     val exactAlarms: Boolean,

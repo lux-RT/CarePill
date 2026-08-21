@@ -16,6 +16,8 @@ import com.carepill.family.reminder.ReminderCoordinator
 import com.carepill.family.reminder.ReminderPresentationStopper
 import com.carepill.family.reminder.ReminderService
 import com.carepill.family.reminder.ReminderOperationGate
+import com.carepill.family.reminder.ReminderPermissionProvider
+import com.carepill.family.reminder.PermissionSnapshot
 
 /** The single owner of application-scoped data and reminder dependencies. */
 class AppContainer(context: Context) {
@@ -34,6 +36,7 @@ class AppContainer(context: Context) {
             alarmScheduler,
             ReminderPresentationStopper { eventId -> ReminderService.stop(appContext, eventId) },
             reminderOperationGate,
+            ReminderPermissionProvider { PermissionSnapshot.from(appContext) },
         )
     }
     val backupManager: BackupManager by lazy {

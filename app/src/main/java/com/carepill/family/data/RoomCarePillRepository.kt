@@ -117,6 +117,23 @@ class RoomCarePillRepository(
             events.zip(ids) { event, id -> event.copy(id = id) }
         }
 
+    override suspend fun replacePendingEventsPreserving(
+        planId: Long,
+        keepEventIds: Set<Long>,
+        events: List<DoseEvent>,
+    ): List<DoseEvent> = database.withTransaction {
+        val slots = database.reminderTimeDao().forPlan(planId).mapTo(mutableSetOf()) { it.id }
+        val kept = database.doseEventDao().pendingForPlan(planId).filter { it.id in keepEventIds }
+        require(kept.mapTo(mutableSetOf()) { it.id } == keepEventIds)
+        require(kept.all { it.status in setOf(com.carepill.family.core.model.DoseStatus.SCHEDULED, com.carepill.family.core.model.DoseStatus.SNOOZED, com.carepill.family.core.model.DoseStatus.RINGING) })
+        require(events.all { it.id == 0L && it.planId == planId && it.status == com.carepill.family.core.model.DoseStatus.SCHEDULED && it.reminderTimeId in slots })
+        val occupiedSlots = kept.mapNotNull { it.reminderTimeId }.toSet()
+        require(events.none { it.reminderTimeId in occupiedSlots })
+        require(events.map { it.reminderTimeId }.distinct().size == events.size)
+        val ids = database.doseEventDao().replacePendingForPlanPreserving(planId, keepEventIds, events.map(DoseEvent::toEntity))
+        events.zip(ids) { event, id -> event.copy(id = id) }
+    }
+
     override fun observeMembers(): Flow<List<Member>> =
         database.memberDao().observeActive().map { members -> members.map { Member(it.id, it.name) } }
 

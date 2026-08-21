@@ -32,6 +32,16 @@ interface CarePillRepository {
      */
     suspend fun replacePendingEvents(planId: Long, events: List<DoseEvent>): List<DoseEvent>
 
+    /** Atomically retain selected active rows while replacing the other scheduled or snoozed rows. */
+    suspend fun replacePendingEventsPreserving(
+        planId: Long,
+        keepEventIds: Set<Long>,
+        events: List<DoseEvent>,
+    ): List<DoseEvent> {
+        require(keepEventIds.isEmpty()) { "Repository must support preserving active reminder events" }
+        return replacePendingEvents(planId, events)
+    }
+
     fun observeMembers(): Flow<List<com.carepill.family.core.model.Member>> = emptyFlow()
     /** Includes archived members so history can still be filtered by the original member. */
     fun observeAllMembers(): Flow<List<com.carepill.family.core.model.Member>> = observeMembers()
