@@ -169,12 +169,34 @@ class DefaultReminderCoordinator(
         val pending = repository.pendingEvents(plan.id)
 
         val occupiedSlots = mutableSetOf<Long>()
+        val unexpiredRinging = mutableListOf<DoseEvent>()
         pending.filter { it.status == DoseStatus.RINGING }.forEach { event ->
             val alertedAt = event.lastAlertedAt ?: event.scheduledAt
             val deadline = alertedAt.plusSeconds(EXPIRY_SECONDS)
             if (deadline <= now) {
                 finalizeForRecovery(event, DoseAction.Expire, now)
-            } else if (scheduleRecoveryExpiry(event, deadline, now, zoneId)) {
+            } else {
+                unexpiredRinging += event
+            }
+        }
+        val ringingWinners = unexpiredRinging.filter { it.reminderTimeId == null } +
+            unexpiredRinging.filter { it.reminderTimeId != null }
+                .groupBy { it.reminderTimeId }
+                .values
+                .map { events ->
+                    events.maxWith(compareBy<DoseEvent> { it.lastAlertedAt ?: it.scheduledAt }.thenBy { it.id })
+                }
+        val ringingWinnerIds = ringingWinners.mapTo(mutableSetOf()) { it.id }
+        unexpiredRinging.filterNot { it.id in ringingWinnerIds }.forEach { event ->
+            finalizeForRecovery(
+                event,
+                DoseAction.Unable(com.carepill.family.core.model.UnableReason.SCHEDULING_ERROR),
+                now,
+            )
+        }
+        ringingWinners.forEach { event ->
+            val deadline = (event.lastAlertedAt ?: event.scheduledAt).plusSeconds(EXPIRY_SECONDS)
+            if (scheduleRecoveryExpiry(event, deadline, now, zoneId)) {
                 kept += event
                 event.reminderTimeId?.let(occupiedSlots::add)
             }

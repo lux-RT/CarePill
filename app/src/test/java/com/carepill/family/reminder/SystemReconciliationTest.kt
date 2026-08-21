@@ -170,8 +170,56 @@ class SystemReconciliationTest {
         assertEquals(1, repo.events.count { it.status in setOf(DoseStatus.SCHEDULED, DoseStatus.SNOOZED, DoseStatus.RINGING) })
     }
 
-    private fun coordinator(repo: FakeRepository, scheduler: AlarmScheduler, permission: ReminderPermissionProvider = ReminderPermissionProvider.Healthy) =
-        DefaultReminderCoordinator(repo, DefaultScheduleCalculator(), DefaultReminderStateMachine(), scheduler, permissionProvider = permission)
+    @Test fun restore_keeps_only_newest_ringing_event_per_slot() = runTest {
+        val repo = FakeRepository().also {
+            it.events += it.event(10, DoseStatus.RINGING, now.minusSeconds(5 * 60), now.minusSeconds(5 * 60))
+            it.events += it.event(20, DoseStatus.RINGING, now.minusSeconds(2 * 60), now.minusSeconds(2 * 60))
+        }
+        val scheduler = FakeScheduler()
+        val stopped = mutableListOf<Long>()
+        val coordinator = coordinator(repo, scheduler, stopper = ReminderPresentationStopper { stopped += it })
+
+        coordinator.reconcileAll(now, zone, ReconcileCause.RESTORE)
+        assertEquals(listOf(20L), scheduler.expiries.map { it.first })
+        scheduler.expiries.clear()
+        coordinator.reconcileAll(now, zone, ReconcileCause.RESTORE)
+
+        val winner = repo.events.single { it.id == 20L }
+        val loser = repo.events.single { it.id == 10L }
+        assertEquals(DoseStatus.RINGING, winner.status)
+        assertEquals(DoseStatus.UNABLE_TO_NOTIFY, loser.status)
+        assertEquals(UnableReason.SCHEDULING_ERROR, loser.unableReason)
+        assertEquals(listOf(20L), scheduler.expiries.map { it.first })
+        assertEquals(listOf(10L), stopped)
+        assertEquals(1, repo.events.count { it.status in setOf(DoseStatus.SCHEDULED, DoseStatus.SNOOZED, DoseStatus.RINGING) })
+    }
+
+    @Test fun restore_breaks_ringing_slot_ties_by_highest_id() = runTest {
+        val alertedAt = now.minusSeconds(2 * 60)
+        val repo = FakeRepository().also {
+            it.events += it.event(10, DoseStatus.RINGING, alertedAt, alertedAt)
+            it.events += it.event(20, DoseStatus.RINGING, alertedAt, alertedAt)
+        }
+
+        coordinator(repo, FakeScheduler()).reconcileAll(now, zone, ReconcileCause.RESTORE)
+
+        assertEquals(DoseStatus.UNABLE_TO_NOTIFY, repo.events.single { it.id == 10L }.status)
+        assertEquals(DoseStatus.RINGING, repo.events.single { it.id == 20L }.status)
+    }
+
+    private fun coordinator(
+        repo: FakeRepository,
+        scheduler: AlarmScheduler,
+        permission: ReminderPermissionProvider = ReminderPermissionProvider.Healthy,
+        stopper: ReminderPresentationStopper = ReminderPresentationStopper { },
+    ) = DefaultReminderCoordinator(
+        repo,
+        DefaultScheduleCalculator(),
+        DefaultReminderStateMachine(),
+        scheduler,
+        presentationStopper = stopper,
+        permissionProvider = permission,
+    )
 
     private class FakeRepository(times: List<LocalTime> = listOf(LocalTime.of(8, 0))) : CarePillRepository {
         private val plan = MedicationPlan(3, 1, "妈妈", "药", "1片", times, FrequencyType.DAILY, emptySet(), LocalDate.of(2026, 8, 1), null, "", null)
