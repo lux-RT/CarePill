@@ -114,7 +114,7 @@ class BackupCodec {
 
     private fun unique(ids: List<Long>) { if (ids.size != ids.toSet().size) invalid() }
     private fun id(value: Long) { if (value <= 0) invalid() }
-    private fun timestamp(value: Long) { if (value < 0 || value > MAX_EPOCH_MILLIS) invalid() }
+    private fun timestamp(value: Long) { if (value < 0) invalid() }
     private fun requiredText(value: String) { if (value.isBlank()) invalid() }
     private fun date(value: String): LocalDate = try {
         LocalDate.parse(value).also { if (it !in MIN_DATE..MAX_DATE) invalid() }
@@ -122,7 +122,6 @@ class BackupCodec {
     private fun invalid(): Nothing = throw BackupException.Invalid()
 
     private companion object {
-        val MAX_EPOCH_MILLIS: Long = LocalDate.of(2101, 1, 1).atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
         const val MAX_COLLECTION_ITEMS = 100_000
         val MIN_DATE: LocalDate = LocalDate.of(1900, 1, 1)
         val MAX_DATE: LocalDate = LocalDate.of(2100, 12, 31)

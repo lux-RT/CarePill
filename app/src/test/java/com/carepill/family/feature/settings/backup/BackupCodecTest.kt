@@ -7,6 +7,8 @@ import com.carepill.family.core.model.UnableReason
 import com.carepill.family.core.schedule.DefaultReminderStateMachine
 import com.carepill.family.core.schedule.DoseAction
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import java.io.ByteArrayInputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -76,6 +78,23 @@ class BackupCodecTest {
         assertTrue(runCatching { codec.encode(fixture().copy(plans = listOf(fixture().plans.single().copy(archivedAtEpochMillis = null)))) }.exceptionOrNull() is BackupException.Invalid)
         assertTrue(runCatching { codec.encode(fixture().copy(members = listOf(fixture().members.single().copy(name = "")))) }.exceptionOrNull() is BackupException.Invalid)
         assertTrue(runCatching { codec.encode(fixture().copy(plans = listOf(fixture().plans.single().copy(endDate = "2025-01-01")))) }.exceptionOrNull() is BackupException.Invalid)
+        assertTrue(runCatching { codec.encode(fixture().copy(plans = listOf(fixture().plans.single().copy(startDate = "2101-01-01")))) }.exceptionOrNull() is BackupException.Invalid)
+    }
+
+    @Test fun accepts_a_legitimate_los_angeles_event_on_the_latest_picker_date() {
+        val latest = LocalDate.of(2100, 12, 31).atTime(23, 59).atZone(ZoneId.of("America/Los_Angeles")).toInstant().toEpochMilli()
+        val backup = fixture().copy(
+            members = listOf(fixture().members.single().copy(archivedAtEpochMillis = null)),
+            plans = listOf(fixture().plans.single().copy(startDate = "2100-12-31", endDate = "2100-12-31", pausedDate = null, archivedAtEpochMillis = null)),
+            doseEvents = listOf(fixture().doseEvents.single().copy(
+                scheduledAtEpochMillis = latest,
+                lastAlertedAtEpochMillis = null,
+                status = DoseStatus.SCHEDULED,
+                manuallyRecordedAtEpochMillis = null,
+            )),
+        )
+
+        assertEquals(backup, codec.decode(codec.encode(backup)))
     }
 
     @Test fun exact_payload_limit_is_accepted_and_one_byte_over_is_rejected() {
