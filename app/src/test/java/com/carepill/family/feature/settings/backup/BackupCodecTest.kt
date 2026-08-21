@@ -35,7 +35,27 @@ class BackupCodecTest {
             doseEvents = emptyList(),
         )
 
-        assertEquals(codec.encode(unordered), codec.encode(unordered))
+        assertEquals(codec.encode(unordered), codec.encode(unordered.copy(
+            members = unordered.members.reversed(), plans = unordered.plans.reversed(),
+            reminderTimes = unordered.reminderTimes.reversed(),
+        )))
+    }
+
+    @Test fun future_version_wins_over_missing_v1_fields_and_unknown_keys_are_strict() {
+        assertTrue(runCatching { codec.decode("""{"formatVersion":9,"future":true}""") }.exceptionOrNull() is BackupException.UnsupportedVersion)
+        assertTrue(runCatching { codec.decode(codec.encode(fixture()).dropLast(1) + ",\"future\":true}") }.exceptionOrNull() is BackupException.Invalid)
+    }
+
+    @Test fun rejects_state_inconsistent_events_and_invalid_relationships() {
+        assertTrue(runCatching { codec.encode(fixture().copy(doseEvents = listOf(fixture().doseEvents.single().copy(status = DoseStatus.TAKEN, confirmedAtEpochMillis = null)))) }.exceptionOrNull() is BackupException.Invalid)
+        assertTrue(runCatching { codec.encode(fixture().copy(doseEvents = listOf(fixture().doseEvents.single().copy(planId = 99)))) }.exceptionOrNull() is BackupException.Invalid)
+        assertTrue(runCatching { codec.encode(fixture().copy(reminderTimes = emptyList())) }.exceptionOrNull() is BackupException.Invalid)
+    }
+
+    @Test fun rejects_archived_member_active_plan_blank_and_out_of_range_dates() {
+        assertTrue(runCatching { codec.encode(fixture().copy(plans = listOf(fixture().plans.single().copy(archivedAtEpochMillis = null)))) }.exceptionOrNull() is BackupException.Invalid)
+        assertTrue(runCatching { codec.encode(fixture().copy(members = listOf(fixture().members.single().copy(name = "")))) }.exceptionOrNull() is BackupException.Invalid)
+        assertTrue(runCatching { codec.encode(fixture().copy(plans = listOf(fixture().plans.single().copy(endDate = "2025-01-01")))) }.exceptionOrNull() is BackupException.Invalid)
     }
 
     private fun fixture() = CarePillBackup(
