@@ -29,7 +29,9 @@ cp keystore.properties.example keystore.properties
 bash scripts/check-release.sh
 ```
 
-guard 会先验证四项属性非空及 keystore 文件存在，再运行 clean、单元测试、`lintRelease` 和 `assembleRelease`，检查 APK 存在，使用 Android SDK `apksigner` 验签，最后打印 SHA-256。没有本地 keystore 时会在 Gradle 之前失败；unsigned APK 不是交付物。
+配置文件使用严格的唯一格式：允许空行和以 `#` 开头的注释；每个非空行必须是四个精确键之一（`storeFile`、`storePassword`、`keyAlias`、`keyPassword`）加首个 `=` 分隔符，四个键各出现一次且值非空。未知键、重复键、缺少 `=`、缺少键或空白值都会使 Gradle 配置失败。值取首个 `=` 之后的全部内容，因此密码中的后续 `=` 和空格会保留；不要在值前后添加意外空格。`storeFile` 相对路径以项目根为基准，并且必须指向现有普通文件。
+
+guard 只在 Gradle 前检查 `keystore.properties` 存在，然后运行 clean、单元测试、`lintRelease` 和 `assembleRelease`，检查 APK 存在，使用 Android SDK `apksigner` 验签，成功后才打印 SHA-256。文件不存在时会在 Gradle 之前输出 `Missing keystore.properties`；文件存在但格式无效时由 Gradle 拒绝。没有本地 keystore 时的 unsigned 开发构建不属于交付物。
 
 ## 发布到 GitHub
 

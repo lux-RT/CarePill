@@ -1,16 +1,50 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
-import java.io.FileInputStream
-import java.util.Properties
+import java.io.File
 
 val keystorePropertiesFile = rootProject.file("keystore.properties")
-val keystoreProperties = Properties()
-if (keystorePropertiesFile.isFile) {
-    FileInputStream(keystorePropertiesFile).use(keystoreProperties::load)
+val signingPropertyNames = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
+
+fun parseKeystoreProperties(file: File): Map<String, String> {
+    val parsed = linkedMapOf<String, String>()
+    file.useLines { lines ->
+        lines.forEachIndexed { index, line ->
+            val lineNumber = index + 1
+            val content = line.trimStart()
+            if (content.isBlank() || content.startsWith("#")) return@forEachIndexed
+
+            val delimiter = line.indexOf('=')
+            require(delimiter > 0) {
+                "keystore.properties line $lineNumber must use key=value"
+            }
+            val key = line.substring(0, delimiter)
+            require(key in signingPropertyNames) {
+                "keystore.properties has unknown key '$key' on line $lineNumber"
+            }
+            require(key !in parsed) {
+                "keystore.properties has duplicate key $key on line $lineNumber"
+            }
+            val value = line.substring(delimiter + 1)
+            require(value.isNotBlank()) {
+                "keystore.properties must define a non-blank $key"
+            }
+            parsed[key] = value
+        }
+    }
+    signingPropertyNames.forEach { key ->
+        require(key in parsed) { "keystore.properties is missing key $key" }
+    }
+    return parsed
+}
+
+val keystoreProperties = if (keystorePropertiesFile.isFile) {
+    parseKeystoreProperties(keystorePropertiesFile)
+} else {
+    emptyMap()
 }
 
 fun requiredSigningProperty(name: String): String =
-    keystoreProperties.getProperty(name)?.trim().orEmpty().also {
-        require(it.isNotEmpty()) { "keystore.properties must define a non-empty $name" }
+    keystoreProperties[name].orEmpty().also {
+        require(it.isNotBlank()) { "keystore.properties must define a non-blank $name" }
     }
 
 plugins {
