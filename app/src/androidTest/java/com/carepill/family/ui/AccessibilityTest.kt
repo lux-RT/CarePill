@@ -29,7 +29,7 @@ class AccessibilityTest {
         composeRule.setContent {
             CarePillTheme {
                 ReminderScreen(
-                    state = ReminderUiState(event = event()),
+                    state = ReminderUiState(event = event(), isLoading = false),
                     onTake = {},
                     onSnooze = {},
                 )
@@ -53,7 +53,7 @@ class AccessibilityTest {
                         modifier = androidx.compose.ui.Modifier.requiredWidth(320.dp),
                     ) {
                         ReminderScreen(
-                            state = ReminderUiState(event = event()),
+                            state = ReminderUiState(event = event(), isLoading = false),
                             onTake = {},
                             onSnooze = {},
                         )
@@ -62,7 +62,7 @@ class AccessibilityTest {
             }
         }
 
-        composeRule.onNodeWithText("妈妈").assertIsDisplayed()
+        composeRule.onNodeWithText("该提醒妈妈吃药了！").assertIsDisplayed()
         composeRule.onNodeWithText("阿司匹林").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("我已吃药").assertIsDisplayed()
     }

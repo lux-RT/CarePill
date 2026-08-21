@@ -9,7 +9,7 @@ import org.junit.Test
 
 class NavigationTest {
     @get:Rule
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val composeRule = createAndroidComposeRule<TestMainActivity>()
 
     @Test
     fun bottom_navigation_opens_records_and_settings() {

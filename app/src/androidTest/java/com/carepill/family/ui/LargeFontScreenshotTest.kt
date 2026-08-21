@@ -6,6 +6,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -60,7 +64,7 @@ class LargeFontScreenshotTest {
                         modifier = androidx.compose.ui.Modifier.requiredWidth(320.dp),
                     ) {
                         ReminderScreen(
-                            state = ReminderUiState(event = event()),
+                            state = ReminderUiState(event = event(), isLoading = false),
                             onTake = {},
                             onSnooze = {},
                         )
@@ -124,7 +128,7 @@ class LargeFontScreenshotTest {
         composeRule.waitForIdle()
         composeRule.onRoot(useUnmergedTree = true).captureToImage()
         composeRule.onAllNodesWithText("妈妈（长期照护）").assertCountEquals(2)
-        composeRule.onNodeWithText("复方氨酚烷胺缓释胶囊", substring = true).assertIsDisplayed()
+        composeRule.onNode(hasText("复方氨酚烷胺缓释胶囊", substring = true) and hasClickAction()).assertIsDisplayed()
         composeRule.onNodeWithContentDescription("暂停今日提醒").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("暂停今日提醒").performClick()
         composeRule.waitForIdle()
@@ -147,7 +151,7 @@ class LargeFontScreenshotTest {
         composeRule.setContent { largeFontBox { PlanEditorScreen(viewModel) {} } }
         composeRule.waitForIdle()
         composeRule.onRoot(useUnmergedTree = true).captureToImage()
-        composeRule.onNodeWithText("复方氨酚烷胺缓释胶囊", substring = true).assertIsDisplayed()
+        composeRule.onNode(hasText("复方氨酚烷胺缓释胶囊", substring = true) and hasSetTextAction()).assertIsDisplayed()
         composeRule.onNodeWithContentDescription("移除 08:30").assertIsDisplayed()
         composeRule.onNodeWithText("每周日期").assertIsDisplayed()
         composeRule.onNodeWithText("周一").assertIsDisplayed()
@@ -221,7 +225,10 @@ class LargeFontScreenshotTest {
         composeRule.onNodeWithText("妈妈（长期照护）").assertIsDisplayed()
         composeRule.onNodeWithText("归档").performClick()
         composeRule.onNodeWithText("归档成员？").assertIsDisplayed()
-        composeRule.onRoot(useUnmergedTree = true).captureToImage()
+        composeRule.onAllNodes(isRoot(), useUnmergedTree = true).also { roots ->
+            roots.assertCountEquals(2)
+            roots[1].captureToImage()
+        }
         composeRule.onNodeWithText("取消").performClick()
         composeRule.waitForIdle()
         composeRule.onAllNodesWithText("归档成员？").assertCountEquals(0)

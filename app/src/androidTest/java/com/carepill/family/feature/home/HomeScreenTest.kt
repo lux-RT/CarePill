@@ -1,7 +1,10 @@
 package com.carepill.family.feature.home
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -40,7 +43,7 @@ class HomeScreenTest {
         var edited: Long? = null
         composeRule.setContent { CarePillTheme { HomeScreen(vm, {}, { edited = it }, { _ -> }) } }
         composeRule.onAllNodesWithText("暂停今日提醒").assertCountEquals(2)
-        composeRule.onNodeWithText("妈妈").performClick()
+        composeRule.onNode(hasText("妈妈") and hasClickAction()).performClick()
         assertEquals(1L, edited)
     }
 
@@ -52,7 +55,7 @@ class HomeScreenTest {
         composeRule.setContent { CarePillTheme { HomeScreen(vm, {}, { edited = it }, { _ -> }) } }
         composeRule.onNodeWithContentDescription("暂停今日提醒").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("妈妈").performClick()
+        composeRule.onNode(hasText("妈妈") and hasClickAction()).assertIsNotEnabled()
         assertEquals(null, edited)
         coordinator.pauseGate!!.complete(Unit)
     }

@@ -43,13 +43,15 @@ import com.carepill.family.feature.settings.SettingsScreen
 import com.carepill.family.feature.settings.SettingsViewModel
 
 @Composable
-fun CarePillApp(container: AppContainer) {
+fun CarePillApp(container: AppContainer, startDestination: String? = null) {
     // Keep the container in the composition boundary so feature screens can consume it later.
     remember(container) { container }
     val context = LocalContext.current
     val navController = rememberNavController()
-    val startDestination = remember(context) { startDestinationFor(PermissionSnapshot.from(context)).route }
-    CarePillNavHost(navController, container, startDestination)
+    val initialDestination = remember(context, startDestination) {
+        startDestination ?: startDestinationFor(PermissionSnapshot.from(context)).route
+    }
+    CarePillNavHost(navController, container, initialDestination)
 }
 
 @Composable

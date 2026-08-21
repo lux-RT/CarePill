@@ -25,7 +25,7 @@ class ReminderScreenTest {
         composeRule.setContent {
             CarePillTheme {
                 ReminderScreen(
-                    state = ReminderUiState(event = event()),
+                    state = ReminderUiState(event = event(), isLoading = false),
                     onTake = { action = "take" },
                     onSnooze = { action = "snooze:$it" },
                 )

@@ -34,8 +34,10 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -186,10 +188,12 @@ class BackupManagerTest {
 
         assertFalse(repository.entered)
         release.complete(Unit)
-        withTimeout(5_000) {
-            restore.await()
-            apply.await()
-            reconcile.await()
+        withContext(Dispatchers.Default.limitedParallelism(1)) {
+            withTimeout(5_000) {
+                restore.await()
+                apply.await()
+                reconcile.await()
+            }
         }
         assertTrue(repository.entered)
     }
