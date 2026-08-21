@@ -23,6 +23,12 @@ sealed interface Destination {
         override val hidesBottomBar = false
     }
 
+    data object DeviceHelp : Destination {
+        override val route = "device_help"
+        override val label = "设备帮助"
+        override val hidesBottomBar = true
+    }
+
     data class PlanEditor(val planId: Long? = null) : Destination {
         override val route = planId?.let { "plan_editor?planId=$it" } ?: "plan_editor"
         override val label = "编辑计划"

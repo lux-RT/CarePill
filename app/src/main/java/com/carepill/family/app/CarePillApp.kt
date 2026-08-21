@@ -34,6 +34,9 @@ import com.carepill.family.feature.plan.PlanEditorScreen
 import com.carepill.family.feature.plan.PlanEditorViewModel
 import com.carepill.family.feature.records.RecordsScreen
 import com.carepill.family.feature.records.RecordsViewModel
+import com.carepill.family.feature.settings.DeviceHelpScreen
+import com.carepill.family.feature.settings.SettingsScreen
+import com.carepill.family.feature.settings.SettingsViewModel
 
 @Composable
 fun CarePillApp(container: AppContainer) {
@@ -51,7 +54,7 @@ private fun CarePillNavHost(navController: NavHostController, container: AppCont
     val bottomDestinations = remember {
         listOf(Destination.Home, Destination.Records, Destination.Settings)
     }
-    val hideBottomBar = currentRoute?.startsWith("plan_editor") == true
+    val hideBottomBar = currentRoute?.startsWith("plan_editor") == true || currentRoute == Destination.DeviceHelp.route
 
     Scaffold(
         bottomBar = {
@@ -122,7 +125,28 @@ private fun CarePillNavHost(navController: NavHostController, container: AppCont
                 RecordsScreen(recordsViewModel)
             }
             composable(Destination.Settings.route) {
-                PlaceholderScreen("提醒权限")
+                val settingsViewModel: SettingsViewModel = viewModel(
+                    key = "settings",
+                    factory = object : ViewModelProvider.Factory {
+                        @Suppress("UNCHECKED_CAST")
+                        override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T =
+                            SettingsViewModel(
+                                repository = container.repository,
+                                coordinator = container.reminderCoordinator,
+                                permissionSnapshotProvider = { PermissionSnapshot.from(context) },
+                            ) as T
+                    },
+                )
+                SettingsScreen(
+                    viewModel = settingsViewModel,
+                    onHelpClick = { navController.navigate(Destination.DeviceHelp.route) },
+                    onPermissionSettings = { reason ->
+                        HomePermissionSettings.open(context, reason)
+                    },
+                )
+            }
+            composable(Destination.DeviceHelp.route) {
+                DeviceHelpScreen(onBack = { navController.popBackStack() })
             }
             composable(
                 route = Destination.PlanEditor.routePattern,

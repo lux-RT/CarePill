@@ -25,6 +25,8 @@ enum class ReconcileCause {
 }
 
 interface ReminderCoordinator {
+    /** Cancel every OS registration for a plan before its repository row is retired. */
+    suspend fun stopPlan(planId: Long) = Unit
     suspend fun reconcilePlan(planId: Long, now: Instant, zoneId: ZoneId)
     suspend fun apply(eventId: Long, action: DoseAction, now: Instant, zoneId: ZoneId): ApplyResult
     suspend fun pauseToday(planId: Long, date: LocalDate, now: Instant, zoneId: ZoneId)
@@ -62,6 +64,11 @@ class DefaultReminderCoordinator(
     private val scheduler: AlarmScheduler,
 ) : ReminderCoordinator {
     private val eventActionLocks = Array(EVENT_LOCK_STRIPES) { Mutex() }
+
+    override suspend fun stopPlan(planId: Long) {
+        repository.pendingEvents(planId)
+            .forEach { cancelAlarms(it) }
+    }
     override suspend fun reconcilePlan(planId: Long, now: Instant, zoneId: ZoneId) {
         val pending = repository.pendingEvents(planId)
         for (event in pending) {
