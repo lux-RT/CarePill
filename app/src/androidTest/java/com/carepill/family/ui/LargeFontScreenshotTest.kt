@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -38,6 +39,9 @@ import kotlinx.coroutines.flow.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 
 @RunWith(AndroidJUnit4::class)
 class LargeFontScreenshotTest {
@@ -95,9 +99,10 @@ class LargeFontScreenshotTest {
                 ),
             )),
         )
+        val coordinator = UiFakeCoordinator()
         val viewModel = HomeViewModel(
             repository,
-            UiFakeCoordinator(),
+            coordinator,
             Clock.fixed(now, zone),
             zone,
             emptyFlow(),
@@ -121,6 +126,10 @@ class LargeFontScreenshotTest {
         composeRule.onAllNodesWithText("妈妈（长期照护）").assertCountEquals(2)
         composeRule.onNodeWithText("复方氨酚烷胺缓释胶囊", substring = true).assertIsDisplayed()
         composeRule.onNodeWithContentDescription("暂停今日提醒").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("暂停今日提醒").performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf(1L), coordinator.pauseCalls)
+        assertTrue(viewModel.state.value.plans.single().pausedToday)
     }
 
     @Test
@@ -142,6 +151,12 @@ class LargeFontScreenshotTest {
         composeRule.onNodeWithContentDescription("移除 08:30").assertIsDisplayed()
         composeRule.onNodeWithText("每周日期").assertIsDisplayed()
         composeRule.onNodeWithText("周一").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("移除 08:30").performClick()
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithContentDescription("移除 08:30").assertCountEquals(0)
+        composeRule.onNodeWithText("周一").performClick()
+        composeRule.waitForIdle()
+        assertFalse(viewModel.state.value.weekDays.contains(DayOfWeek.MONDAY))
     }
 
     @Test
@@ -173,13 +188,17 @@ class LargeFontScreenshotTest {
             Clock.fixed(Instant.parse("2026-08-20T01:00:00Z"), ZoneId.of("Asia/Shanghai")),
             { ZoneId.of("Asia/Shanghai") },
         )
-        composeRule.setContent { largeFontBox { RecordsScreen(viewModel, onRepair = {}) } }
+        var repaired: UnableReason? = null
+        composeRule.setContent { largeFontBox { RecordsScreen(viewModel, onRepair = { repaired = it }) } }
         composeRule.waitForIdle()
         composeRule.onRoot(useUnmergedTree = true).captureToImage()
         composeRule.onNodeWithText("上个月").assertIsDisplayed()
-        composeRule.onNodeWithText("复方氨酚烷胺缓释胶囊").assertIsDisplayed()
+        composeRule.onNodeWithText("复方氨酚烷胺缓释胶囊", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("未能提醒").assertIsDisplayed()
         composeRule.onNodeWithText("查看提醒故障帮助").assertIsDisplayed()
+        composeRule.onNodeWithText("查看提醒故障帮助").performClick()
+        composeRule.waitForIdle()
+        assertEquals(UnableReason.SCHEDULING_ERROR, repaired)
     }
 
     @Test
@@ -202,6 +221,14 @@ class LargeFontScreenshotTest {
         composeRule.onNodeWithText("妈妈（长期照护）").assertIsDisplayed()
         composeRule.onNodeWithText("归档").performClick()
         composeRule.onNodeWithText("归档成员？").assertIsDisplayed()
+        composeRule.onRoot(useUnmergedTree = true).captureToImage()
+        composeRule.onNodeWithText("取消").performClick()
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithText("归档成员？").assertCountEquals(0)
+        composeRule.onNodeWithText("归档").performClick()
+        composeRule.onNodeWithText("确认归档").performClick()
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithText("归档成员？").assertCountEquals(0)
     }
 
     @androidx.compose.runtime.Composable
@@ -255,9 +282,10 @@ class LargeFontScreenshotTest {
     }
 
     private class UiFakeCoordinator : ReminderCoordinator {
+        val pauseCalls = mutableListOf<Long>()
         override suspend fun reconcilePlan(planId: Long, now: Instant, zoneId: ZoneId) = Unit
         override suspend fun apply(eventId: Long, action: DoseAction, now: Instant, zoneId: ZoneId): ApplyResult = ApplyResult.Missing
-        override suspend fun pauseToday(planId: Long, date: LocalDate, now: Instant, zoneId: ZoneId) = Unit
+        override suspend fun pauseToday(planId: Long, date: LocalDate, now: Instant, zoneId: ZoneId) { pauseCalls += planId }
         override suspend fun resumeToday(planId: Long, now: Instant, zoneId: ZoneId) = Unit
         override suspend fun reconcileAll(now: Instant, zoneId: ZoneId, cause: ReconcileCause) = Unit
     }

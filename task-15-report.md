@@ -8,4 +8,6 @@ Round 1 fixes add an accessible repair CTA for every `UNABLE_TO_NOTIFY` record. 
 
 Round 2 test fix replaces the synthetic long-content fixture with actual `HomeScreen`, `PlanEditorScreen`, `RecordsScreen`, and `SettingsScreen` composables backed by lightweight repository/coordinator fakes. Each runs at 320dp and 2x font scale, captures the root, and asserts real screen nodes including hero/card text, pause switch, time-chip removal, weekly controls, long records plus repair CTA, permission rows, and archive confirmation.
 
+Round 3 adds deterministic interactions to those actual-screen tests: pause invokes the fake coordinator and updates ViewModel state; time-chip removal removes its semantic node; weekly toggle updates selected state; repair CTA reports `SCHEDULING_ERROR`; archive dialog capture is followed by cancel and confirm flows.
+
 Verification: clean offline `testDebugUnitTest` (134 tests, 0 failures), `lintDebug`, `assembleDebug`, `assembleRelease`, and `assembleDebugAndroidTest` pass. The instrumentation APK contains the Room schema asset; manifest no-INTERNET and `git diff --check` pass. Connected instrumentation execution remains device-dependent and reports `No connected devices!` in this workspace.
