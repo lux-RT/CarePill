@@ -6,6 +6,7 @@ import com.carepill.family.core.schedule.DefaultScheduleCalculator
 import com.carepill.family.data.CarePillRepository
 import com.carepill.family.data.RoomCarePillRepository
 import com.carepill.family.data.local.CarePillDatabase
+import com.carepill.family.feature.settings.backup.BackupManager
 import com.carepill.family.reminder.AlarmScheduler
 import com.carepill.family.reminder.AndroidAlarmScheduler
 import com.carepill.family.reminder.DefaultReminderCoordinator
@@ -27,6 +28,15 @@ class AppContainer(context: Context) {
             repository,
             DefaultScheduleCalculator(),
             DefaultReminderStateMachine(),
+            alarmScheduler,
+            ReminderPresentationStopper { eventId -> ReminderService.stop(appContext, eventId) },
+        )
+    }
+    val backupManager: BackupManager by lazy {
+        BackupManager(
+            appContext.contentResolver,
+            database,
+            reminderCoordinator,
             alarmScheduler,
             ReminderPresentationStopper { eventId -> ReminderService.stop(appContext, eventId) },
         )

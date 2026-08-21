@@ -1,0 +1,110 @@
+package com.carepill.family.feature.settings.backup
+
+import android.content.ContentResolver
+import android.net.Uri
+import androidx.room.withTransaction
+import com.carepill.family.data.local.CarePillDatabase
+import com.carepill.family.data.local.DoseEventEntity
+import com.carepill.family.data.local.MedicationPlanEntity
+import com.carepill.family.data.local.MemberEntity
+import com.carepill.family.data.local.ReminderTimeEntity
+import com.carepill.family.reminder.AlarmScheduler
+import com.carepill.family.reminder.ReconcileCause
+import com.carepill.family.reminder.ReminderCoordinator
+import com.carepill.family.reminder.ReminderPresentationStopper
+import java.io.ByteArrayOutputStream
+import java.time.Clock
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+sealed interface RestoreResult {
+    data object Restored : RestoreResult
+    data object RestoredWithWarning : RestoreResult
+}
+
+class BackupManager(
+    private val contentResolver: ContentResolver,
+    private val database: CarePillDatabase,
+    private val coordinator: ReminderCoordinator,
+    private val scheduler: AlarmScheduler,
+    private val presentationStopper: ReminderPresentationStopper = ReminderPresentationStopper { },
+    private val clock: Clock = Clock.systemDefaultZone(),
+    private val zoneIdProvider: () -> ZoneId = ZoneId::systemDefault,
+    private val codec: BackupCodec = BackupCodec(),
+) {
+    suspend fun preview(uri: Uri): BackupPreview = read(uri).let { backup ->
+        BackupPreview(Instant.ofEpochMilli(backup.exportedAtEpochMillis), backup.members.size, backup.plans.size, backup.doseEvents.size)
+    }
+
+    suspend fun export(uri: Uri) {
+        val text = codec.encode(database.withTransaction { snapshot() })
+        contentResolver.openOutputStream(uri, "wt")?.bufferedWriter(Charsets.UTF_8)?.use { it.write(text) }
+            ?: throw BackupException.Invalid()
+    }
+
+    suspend fun restore(uri: Uri): RestoreResult {
+        val backup = read(uri) // No mutation or alarm cancellation before fully decoding and validating.
+        val oldEventIds = database.doseEventDao().all().map { it.id }
+        database.withTransaction {
+            database.doseEventDao().clear()
+            database.reminderTimeDao().clear()
+            database.planDao().clear()
+            database.memberDao().clear()
+            database.memberDao().insertAll(backup.members.map { it.toEntity() })
+            database.planDao().insertAll(backup.plans.map { it.toEntity() })
+            database.reminderTimeDao().insertAll(backup.reminderTimes.map { it.toEntity() })
+            database.doseEventDao().insertAll(backup.doseEvents.map { it.toEntity() })
+        }
+        oldEventIds.forEach { id ->
+            scheduler.cancelAlert(id)
+            scheduler.cancelExpiry(id)
+            presentationStopper.stop(id)
+        }
+        return try {
+            coordinator.reconcileAll(Instant.now(clock), zoneIdProvider(), ReconcileCause.RESTORE)
+            RestoreResult.Restored
+        } catch (_: Throwable) {
+            RestoreResult.RestoredWithWarning
+        }
+    }
+
+    private suspend fun read(uri: Uri): CarePillBackup = try {
+        val bytes = contentResolver.openInputStream(uri)?.use { input ->
+            ByteArrayOutputStream().use { output ->
+                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    if (output.size() + count > MAX_BACKUP_BYTES) throw BackupException.TooLarge()
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            }
+        } ?: throw BackupException.Invalid()
+        codec.decode(bytes.toString(Charsets.UTF_8))
+    } catch (error: BackupException) {
+        throw error
+    } catch (_: Exception) {
+        throw BackupException.Invalid()
+    }
+
+    private suspend fun snapshot(): CarePillBackup = CarePillBackup(
+        exportedAtEpochMillis = Instant.now(clock).toEpochMilli(),
+        members = database.memberDao().all().map(MemberEntity::toBackup),
+        plans = database.planDao().all().map(MedicationPlanEntity::toBackup),
+        reminderTimes = database.reminderTimeDao().all().map(ReminderTimeEntity::toBackup),
+        doseEvents = database.doseEventDao().all().map(DoseEventEntity::toBackup),
+    )
+
+    private companion object { const val MAX_BACKUP_BYTES = 10 * 1024 * 1024 }
+}
+
+private fun MemberEntity.toBackup() = MemberBackup(id, name, createdAt.toEpochMilli(), archivedAt?.toEpochMilli())
+private fun MedicationPlanEntity.toBackup() = PlanBackup(id, memberId, medicineName, dosage, frequencyType, weekDays, startDate.toString(), endDate?.toString(), note, pausedDate?.toString(), archivedAt?.toEpochMilli(), createdAt.toEpochMilli(), updatedAt.toEpochMilli())
+private fun ReminderTimeEntity.toBackup() = ReminderTimeBackup(id, planId, hour, minute)
+private fun DoseEventEntity.toBackup() = DoseEventBackup(id, planId, reminderTimeId, scheduledAt.toEpochMilli(), lastAlertedAt?.toEpochMilli(), status, snoozedUntil?.toEpochMilli(), confirmedAt?.toEpochMilli(), manuallyRecordedAt?.toEpochMilli(), unableReason, memberNameSnapshot, medicineNameSnapshot, dosageSnapshot, noteSnapshot)
+private fun MemberBackup.toEntity() = MemberEntity(id, name, Instant.ofEpochMilli(createdAtEpochMillis), archivedAtEpochMillis?.let(Instant::ofEpochMilli))
+private fun PlanBackup.toEntity() = MedicationPlanEntity(id, memberId, medicineName, dosage, frequencyType, weekDays, LocalDate.parse(startDate), endDate?.let(LocalDate::parse), note, pausedDate?.let(LocalDate::parse), archivedAtEpochMillis?.let(Instant::ofEpochMilli), Instant.ofEpochMilli(createdAtEpochMillis), Instant.ofEpochMilli(updatedAtEpochMillis))
+private fun ReminderTimeBackup.toEntity() = ReminderTimeEntity(id, planId, hour, minute)
+private fun DoseEventBackup.toEntity() = DoseEventEntity(id, planId, reminderTimeId, Instant.ofEpochMilli(scheduledAtEpochMillis), lastAlertedAtEpochMillis?.let(Instant::ofEpochMilli), status, snoozedUntilEpochMillis?.let(Instant::ofEpochMilli), confirmedAtEpochMillis?.let(Instant::ofEpochMilli), manuallyRecordedAtEpochMillis?.let(Instant::ofEpochMilli), unableReason, memberNameSnapshot, medicineNameSnapshot, dosageSnapshot, noteSnapshot)

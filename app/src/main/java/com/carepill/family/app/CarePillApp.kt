@@ -137,6 +137,7 @@ private fun CarePillNavHost(navController: NavHostController, container: AppCont
                             SettingsViewModel(
                                 repository = container.repository,
                                 coordinator = container.reminderCoordinator,
+                                backupManager = container.backupManager,
                                 permissionSnapshotProvider = { PermissionSnapshot.from(context) },
                             ) as T
                     },

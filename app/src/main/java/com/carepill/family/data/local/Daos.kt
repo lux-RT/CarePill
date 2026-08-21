@@ -26,11 +26,17 @@ interface MemberDao {
     @Insert
     suspend fun insert(entity: MemberEntity): Long
 
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertAll(entities: List<MemberEntity>)
+
     @Update
     suspend fun update(entity: MemberEntity)
 
     @Query("UPDATE members SET archivedAt = :at WHERE id = :id")
     suspend fun archive(id: Long, at: Instant)
+
+    @Query("DELETE FROM members")
+    suspend fun clear()
 }
 
 @Dao
@@ -93,6 +99,12 @@ abstract class PlanDao {
 
     @Query("UPDATE medication_plans SET pausedDate = :date, updatedAt = :updatedAt WHERE id = :id")
     abstract suspend fun setPausedDate(id: Long, date: LocalDate?, updatedAt: Instant)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    abstract suspend fun insertAll(entities: List<MedicationPlanEntity>)
+
+    @Query("DELETE FROM medication_plans")
+    abstract suspend fun clear()
 }
 
 @Dao
@@ -102,6 +114,12 @@ interface ReminderTimeDao {
 
     @Query("SELECT * FROM reminder_times ORDER BY planId ASC, hour ASC, minute ASC, id ASC")
     suspend fun all(): List<ReminderTimeEntity>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertAll(entities: List<ReminderTimeEntity>)
+
+    @Query("DELETE FROM reminder_times")
+    suspend fun clear()
 }
 
 @Dao
@@ -148,6 +166,12 @@ abstract class DoseEventDao {
 
     @Query("DELETE FROM dose_events WHERE planId IN (:planIds) AND status IN ('SCHEDULED', 'SNOOZED')")
     abstract suspend fun deleteReplaceablePendingForPlans(planIds: List<Long>)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    abstract suspend fun insertAll(entities: List<DoseEventEntity>)
+
+    @Query("DELETE FROM dose_events")
+    abstract suspend fun clear()
 
     @Transaction
     open suspend fun replacePendingForPlan(planId: Long, events: List<DoseEventEntity>): List<Long> {

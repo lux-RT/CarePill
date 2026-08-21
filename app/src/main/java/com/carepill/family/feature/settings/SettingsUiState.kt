@@ -2,6 +2,7 @@ package com.carepill.family.feature.settings
 
 import com.carepill.family.core.model.Member
 import com.carepill.family.reminder.PermissionSnapshot
+import com.carepill.family.feature.settings.backup.BackupPreview
 
 enum class PermissionStep {
     NOTIFICATIONS,
@@ -25,4 +26,8 @@ data class SettingsUiState(
     val archiveMemberId: Long? = null,
     val errorMessage: String? = null,
     val archiveWarning: String? = null,
+    val isBackingUp: Boolean = false,
+    val isRestoring: Boolean = false,
+    val restorePreview: BackupPreview? = null,
+    val backupWarning: String? = null,
 )

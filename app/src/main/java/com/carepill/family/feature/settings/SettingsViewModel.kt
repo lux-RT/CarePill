@@ -2,7 +2,10 @@ package com.carepill.family.feature.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import android.net.Uri
 import com.carepill.family.data.CarePillRepository
+import com.carepill.family.feature.settings.backup.BackupManager
+import com.carepill.family.feature.settings.backup.RestoreResult
 import com.carepill.family.reminder.PermissionSnapshot
 import com.carepill.family.reminder.ReconcileCause
 import com.carepill.family.reminder.ReminderCoordinator
@@ -28,6 +31,7 @@ class SettingsViewModel(
     private val coordinator: ReminderCoordinator,
     private val permissionSnapshotProvider: () -> PermissionSnapshot = { PermissionSnapshot(false, false, false) },
     private val clock: Clock = Clock.systemDefaultZone(),
+    private val backupManager: BackupManager? = null,
 ) : ViewModel() {
     private val _state = MutableStateFlow(SettingsUiState())
     val state: StateFlow<SettingsUiState> = _state
@@ -81,6 +85,50 @@ class SettingsViewModel(
         viewModelScope.launch {
             runCatching { repository.createMember(name) }
                 .onFailure { error -> _state.update { it.copy(errorMessage = error.message ?: "无法新增成员") } }
+        }
+    }
+
+    fun exportBackup(uri: Uri) {
+        val manager = backupManager ?: return
+        if (_state.value.isBackingUp) return
+        _state.update { it.copy(isBackingUp = true, errorMessage = null, backupWarning = null) }
+        viewModelScope.launch {
+            runCatching { manager.export(uri) }
+                .onSuccess { _state.update { it.copy(isBackingUp = false) } }
+                .onFailure { _state.update { it.copy(isBackingUp = false, errorMessage = "备份失败") } }
+        }
+    }
+
+    fun previewRestore(uri: Uri) {
+        val manager = backupManager ?: return
+        if (_state.value.isRestoring || _state.value.restorePreview != null) return
+        _state.update { it.copy(isRestoring = true, errorMessage = null, backupWarning = null) }
+        viewModelScope.launch {
+            runCatching { manager.preview(uri) }
+                .onSuccess { preview -> _state.update { it.copy(isRestoring = false, restorePreview = preview) } }
+                .onFailure { _state.update { it.copy(isRestoring = false, errorMessage = "备份文件无效或无法读取") } }
+        }
+    }
+
+    fun dismissRestoreConfirmation() {
+        if (!_state.value.isRestoring) _state.update { it.copy(restorePreview = null) }
+    }
+
+    fun confirmRestore(uri: Uri) {
+        val manager = backupManager ?: return
+        if (_state.value.isRestoring || _state.value.restorePreview == null) return
+        _state.update { it.copy(isRestoring = true, restorePreview = null, errorMessage = null, backupWarning = null) }
+        viewModelScope.launch {
+            runCatching { manager.restore(uri) }
+                .onSuccess { result ->
+                    _state.update {
+                        it.copy(
+                            isRestoring = false,
+                            backupWarning = if (result == RestoreResult.RestoredWithWarning) "数据已恢复，但提醒重建失败。请检查提醒权限后重试。" else null,
+                        )
+                    }
+                }
+                .onFailure { _state.update { it.copy(isRestoring = false, errorMessage = "恢复失败，现有数据未被覆盖") } }
         }
     }
 
