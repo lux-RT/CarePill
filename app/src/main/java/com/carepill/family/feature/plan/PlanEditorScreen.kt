@@ -35,6 +35,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.heightIn
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.carepill.family.core.model.FrequencyType
 import com.carepill.family.core.model.Member
@@ -78,11 +80,12 @@ private fun PlanEditorContent(
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(if (state.isEditing) "编辑用药计划" else "添加用药计划")
+            Text(if (state.isEditing) "编辑用药计划" else "添加用药计划", style = androidx.compose.material3.MaterialTheme.typography.headlineSmall)
+            if (state.isLoading) Text("正在加载…", style = androidx.compose.material3.MaterialTheme.typography.bodyLarge)
 
             Text("服药成员")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { memberMenuExpanded = true }) {
+                OutlinedButton(onClick = { memberMenuExpanded = true }, modifier = Modifier.sizeIn(minHeight = 48.dp)) {
                     Text(state.members.firstOrNull { it.id == state.selectedMemberId }?.name ?: "请选择成员")
                 }
                 DropdownMenu(expanded = memberMenuExpanded, onDismissRequest = { memberMenuExpanded = false }) {
@@ -115,7 +118,11 @@ private fun PlanEditorContent(
                 isError = state.validation.errors.containsKey("medicineName"),
             )
             state.recentMedicineNames.forEach { name ->
-                AssistChip(onClick = { onEvent(PlanEditorEvent.MedicineChanged(name)) }, label = { Text(name) })
+                AssistChip(
+                    onClick = { onEvent(PlanEditorEvent.MedicineChanged(name)) },
+                    label = { Text(name, maxLines = 2) },
+                    modifier = Modifier.sizeIn(minHeight = 48.dp),
+                )
             }
             ErrorText(state.validation.errors["medicineName"])
 
@@ -133,11 +140,13 @@ private fun PlanEditorContent(
                     AssistChip(
                         onClick = { onEvent(PlanEditorEvent.TimeRemoved(time)) },
                         label = { Text(time.format(TIME_FORMATTER)) },
-                        modifier = Modifier.semantics { contentDescription = "移除 ${time.format(TIME_FORMATTER)}" },
+                        modifier = Modifier
+                            .sizeIn(minHeight = 48.dp)
+                            .semantics { contentDescription = "移除 ${time.format(TIME_FORMATTER)}" },
                     )
                 }
             }
-            OutlinedButton(onClick = { timePickerVisible = true }) { Text("添加提醒时间") }
+            OutlinedButton(onClick = { timePickerVisible = true }, modifier = Modifier.sizeIn(minHeight = 48.dp)) { Text("添加提醒时间") }
             ErrorText(state.validation.errors["times"])
 
             Text("频率")
@@ -146,11 +155,13 @@ private fun PlanEditorContent(
                     selected = state.frequency == FrequencyType.DAILY,
                     onClick = { onEvent(PlanEditorEvent.FrequencyChanged(FrequencyType.DAILY)) },
                     label = { Text("每天") },
+                    modifier = Modifier.sizeIn(minHeight = 48.dp),
                 )
                 FilterChip(
                     selected = state.frequency == FrequencyType.WEEKLY,
                     onClick = { onEvent(PlanEditorEvent.FrequencyChanged(FrequencyType.WEEKLY)) },
                     label = { Text("每周") },
+                    modifier = Modifier.sizeIn(minHeight = 48.dp),
                 )
             }
             if (state.showWeekDays) {
@@ -161,6 +172,7 @@ private fun PlanEditorContent(
                             selected = day in state.weekDays,
                             onClick = { onEvent(PlanEditorEvent.WeekDayToggled(day)) },
                             label = { Text(label) },
+                            modifier = Modifier.sizeIn(minHeight = 48.dp),
                         )
                     }
                 }
@@ -169,9 +181,9 @@ private fun PlanEditorContent(
 
             DateField("开始日期", state.startDate, onClick = { datePickerTarget = "start" })
             state.endDate?.let { DateField("结束日期（选填）", it, onClick = { datePickerTarget = "end" }) }
-                ?: OutlinedButton(onClick = { datePickerTarget = "end" }) { Text("添加结束日期（选填）") }
+                ?: OutlinedButton(onClick = { datePickerTarget = "end" }, modifier = Modifier.sizeIn(minHeight = 48.dp)) { Text("添加结束日期（选填）") }
             if (state.endDate != null) {
-                TextButton(onClick = { onEvent(PlanEditorEvent.EndDateChanged(null)) }) { Text("移除结束日期") }
+                TextButton(onClick = { onEvent(PlanEditorEvent.EndDateChanged(null)) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("移除结束日期") }
             }
             ErrorText(state.validation.errors["endDate"])
 
@@ -183,14 +195,14 @@ private fun PlanEditorContent(
                 minLines = 2,
             )
             HorizontalDivider()
-            state.errorMessage?.let { Text(it) }
+            state.errorMessage?.let { Text(it, color = androidx.compose.material3.MaterialTheme.colorScheme.error, style = androidx.compose.material3.MaterialTheme.typography.bodyLarge) }
             Button(
                 onClick = { onEvent(PlanEditorEvent.Save) },
                 enabled = !state.isSaving && !state.isLoading,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().sizeIn(minHeight = 52.dp),
             ) { Text("保存用药计划") }
             if (state.isEditing) {
-                TextButton(onClick = { onEvent(PlanEditorEvent.ArchiveClicked) }, enabled = !state.isSaving && !state.isLoading) {
+                TextButton(onClick = { onEvent(PlanEditorEvent.ArchiveClicked) }, enabled = !state.isSaving && !state.isLoading, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text("归档用药计划")
                 }
             }
@@ -245,22 +257,25 @@ private fun PlanEditorContent(
             onDismissRequest = { onEvent(PlanEditorEvent.ArchiveCancelled) },
             title = { Text("归档用药计划？") },
             text = { Text("归档后将停止未来提醒，但已有服药记录会保留。") },
-            confirmButton = { TextButton(onClick = { onEvent(PlanEditorEvent.ArchiveConfirmed) }) { Text("确认归档") } },
-            dismissButton = { TextButton(onClick = { onEvent(PlanEditorEvent.ArchiveCancelled) }) { Text("取消") } },
+            confirmButton = { TextButton(onClick = { onEvent(PlanEditorEvent.ArchiveConfirmed) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("确认归档") } },
+            dismissButton = { TextButton(onClick = { onEvent(PlanEditorEvent.ArchiveCancelled) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("取消") } },
         )
     }
 }
 
 @Composable
 private fun DateField(label: String, value: LocalDate, onClick: () -> Unit) {
-    OutlinedButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().sizeIn(minHeight = 48.dp).semantics { contentDescription = label },
+    ) {
         Text("$label：${value.format(DATE_FORMATTER)}")
     }
 }
 
 @Composable
 private fun ErrorText(error: String?) {
-    if (error != null) Text(error)
+    if (error != null) Text(error, color = androidx.compose.material3.MaterialTheme.colorScheme.error, style = androidx.compose.material3.MaterialTheme.typography.bodyMedium)
 }
 
 private val TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm")

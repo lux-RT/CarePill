@@ -14,6 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -24,6 +25,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -33,6 +35,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import com.carepill.family.ui.components.CarePillEmptyState
+import com.carepill.family.ui.components.PrimaryActionButton
+import com.carepill.family.ui.components.PermissionBanner as SharedPermissionBanner
 
 @Composable
 fun HomeScreen(
@@ -60,7 +65,11 @@ fun HomeScreen(
     ) {
         Text("首页", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         state.permissionBanner?.let { PermissionBanner(it, onPermissionSettings) }
-        if (state.plans.isEmpty() && !state.isLoading) {
+        state.errorMessage?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyLarge) }
+        if (state.isLoading) {
+            CircularProgressIndicator(modifier = Modifier.padding(24.dp))
+            Text("正在加载用药计划…", style = MaterialTheme.typography.bodyLarge)
+        } else if (state.plans.isEmpty()) {
             EmptyHomeState(onAddClick)
         } else {
             state.next?.let { NextReminderHero(it, state.zoneId) }
@@ -69,23 +78,19 @@ fun HomeScreen(
                     viewModel.onPauseChanged(plan.id, paused)
                 }
             }
-            Button(onClick = onAddClick, modifier = Modifier.fillMaxWidth()) { Text("添加用药计划") }
+            PrimaryActionButton("添加用药计划", onAddClick, modifier = Modifier.fillMaxWidth())
         }
     }
 }
 
 @Composable
 private fun PermissionBanner(banner: HomePermissionBanner, onSettings: (HomePermissionReason) -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(banner.title, fontWeight = FontWeight.Bold)
-                Text(permissionDescription(banner.reason), style = MaterialTheme.typography.bodyMedium)
-            }
-            Spacer(Modifier.width(12.dp))
-            Button(onClick = { onSettings(banner.reason) }) { Text(banner.actionLabel) }
-        }
-    }
+    SharedPermissionBanner(
+        title = banner.title,
+        description = permissionDescription(banner.reason),
+        actionLabel = banner.actionLabel,
+        onAction = { onSettings(banner.reason) },
+    )
 }
 
 @Composable
@@ -95,7 +100,7 @@ private fun NextReminderHero(plan: HomePlanUi, zoneId: ZoneId) {
             Text("下一次提醒", style = MaterialTheme.typography.labelLarge)
             Text(plan.memberName, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             Text(formatTime(plan.nextAt, zoneId), style = MaterialTheme.typography.displaySmall)
-            Text("${plan.medicineName} · ${plan.dosage}")
+            Text("${plan.medicineName} · ${plan.dosage}", style = MaterialTheme.typography.bodyLarge)
         }
     }
 }
@@ -106,15 +111,18 @@ private fun HomePlanCard(plan: HomePlanUi, zoneId: ZoneId, enabled: Boolean, onC
         Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(plan.memberName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text(plan.medicineName)
-                    Text("${plan.dosage} · ${plan.frequencySummary} · ${formatTime(plan.nextAt, zoneId)}")
+                    Text(plan.memberName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 2)
+                    Text(plan.medicineName, style = MaterialTheme.typography.bodyLarge, maxLines = 2)
+                    Text("${plan.dosage} · ${plan.frequencySummary} · ${formatTime(plan.nextAt, zoneId)}", style = MaterialTheme.typography.bodyLarge, maxLines = 2)
                 }
                 Switch(
                     checked = plan.pausedToday,
                     enabled = enabled,
                     onCheckedChange = onPauseChanged,
-                    modifier = Modifier.semantics { contentDescription = "暂停今日提醒" },
+                    modifier = Modifier.semantics {
+                        contentDescription = "暂停今日提醒"
+                        stateDescription = if (plan.pausedToday) "已暂停今日提醒" else "今日提醒开启"
+                    },
                 )
             }
             Text("暂停今日提醒", style = MaterialTheme.typography.labelMedium)
@@ -124,11 +132,7 @@ private fun HomePlanCard(plan: HomePlanUi, zoneId: ZoneId, enabled: Boolean, onC
 
 @Composable
 private fun EmptyHomeState(onAddClick: () -> Unit) {
-    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 60.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("还没有用药计划", style = MaterialTheme.typography.titleLarge)
-        Spacer(Modifier.height(12.dp))
-        Button(onClick = onAddClick) { Text("添加用药计划") }
-    }
+    CarePillEmptyState("还没有用药计划", "添加用药计划", onAddClick, modifier = Modifier.padding(vertical = 60.dp))
 }
 
 private fun permissionDescription(reason: HomePermissionReason): String = when (reason) {

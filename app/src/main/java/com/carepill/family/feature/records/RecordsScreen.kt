@@ -2,15 +2,18 @@ package com.carepill.family.feature.records
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
@@ -29,6 +32,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.carepill.family.core.model.DoseStatus
+import com.carepill.family.ui.components.CarePillEmptyState
+import com.carepill.family.ui.components.PrimaryActionButton
+import com.carepill.family.ui.components.StatusLabel
 import java.time.format.DateTimeFormatter
 
 @Composable
@@ -51,10 +57,10 @@ fun RecordsScreen(viewModel: RecordsViewModel, modifier: Modifier = Modifier) {
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text("服药记录", style = MaterialTheme.typography.headlineMedium)
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Button(onClick = viewModel::previousMonth) { Text("上个月") }
+        FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            PrimaryActionButton("上个月", viewModel::previousMonth)
             Text("${state.month.year}年${state.month.monthValue}月", modifier = Modifier.padding(top = 14.dp))
-            Button(onClick = viewModel::nextMonth) { Text("下个月") }
+            PrimaryActionButton("下个月", viewModel::nextMonth)
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("已服药 ${state.takenCount} 次", modifier = Modifier.weight(1f))
@@ -78,8 +84,11 @@ fun RecordsScreen(viewModel: RecordsViewModel, modifier: Modifier = Modifier) {
             }
         }
         state.errorMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        if (!state.isLoading && state.records.isEmpty()) {
-            Text("本月暂无记录")
+        if (state.isLoading) {
+            CircularProgressIndicator(modifier = Modifier.padding(24.dp))
+            Text("正在加载记录…", style = MaterialTheme.typography.bodyLarge)
+        } else if (state.records.isEmpty()) {
+            CarePillEmptyState("本月暂无记录", modifier = Modifier.fillMaxWidth())
         }
         state.records.forEach { row ->
             RecordCard(
@@ -101,7 +110,7 @@ fun RecordsScreen(viewModel: RecordsViewModel, modifier: Modifier = Modifier) {
             confirmButton = {
                 Button(onClick = { viewModel.confirmCorrection(eventId) }) { Text("确认补记") }
             },
-            dismissButton = { TextButton(onClick = viewModel::dismissCorrection) { Text("取消") } },
+            dismissButton = { TextButton(onClick = viewModel::dismissCorrection, modifier = Modifier.heightIn(min = 48.dp)) { Text("取消") } },
         )
     }
 }
@@ -118,10 +127,10 @@ private fun RecordCard(
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(row.scheduledLocalTime.format(formatter), style = MaterialTheme.typography.titleMedium)
-            Text(row.memberName, style = MaterialTheme.typography.titleLarge)
-            Text("${row.medicineName} · ${row.dosage}")
-            if (row.note.isNotBlank()) Text("备注：${row.note}")
-            Text(doseStatusLabel(row.event.status))
+            Text(row.memberName, style = MaterialTheme.typography.titleLarge, maxLines = 2)
+            Text("${row.medicineName} · ${row.dosage}", style = MaterialTheme.typography.bodyLarge, maxLines = 2)
+            if (row.note.isNotBlank()) Text("备注：${row.note}", style = MaterialTheme.typography.bodyLarge, maxLines = 2)
+            StatusLabel(doseStatusLabel(row.event.status), positive = row.event.status == DoseStatus.TAKEN)
             when (row.event.status) {
                 DoseStatus.TAKEN -> row.event.confirmedAt?.let { Text("确认时间：${it.atZone(zoneId).format(formatter)}") }
                 DoseStatus.MANUALLY_RECORDED -> row.event.manuallyRecordedAt?.let { Text("补记时间：${it.atZone(zoneId).format(formatter)}") }
@@ -129,7 +138,7 @@ private fun RecordCard(
                 else -> Unit
             }
             if (correctionEnabled) {
-                Button(onClick = onCorrection, enabled = !correctionPending) { Text("手动补记") }
+                PrimaryActionButton("手动补记", onCorrection, enabled = !correctionPending)
             }
         }
     }

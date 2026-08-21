@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -26,6 +27,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.carepill.family.feature.home.HomePermissionReason
+import com.carepill.family.ui.components.PrimaryActionButton
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -54,31 +56,33 @@ fun SettingsScreen(
             viewModel = viewModel,
             onPermissionSettings = onPermissionSettings,
         )
-        Button(onClick = onHelpClick, modifier = Modifier.fillMaxWidth()) { Text("设备帮助") }
+        PrimaryActionButton("设备帮助", onHelpClick, modifier = Modifier.fillMaxWidth())
         Text("备份与恢复", style = MaterialTheme.typography.titleLarge)
-        Button(
+        PrimaryActionButton(
+            label = if (state.isBackingUp) "正在备份…" else "导出本地备份",
             enabled = !state.isBackingUp && !state.isRestoring,
             onClick = { exportLauncher.launch("CarePill-${LocalDate.now()}.carepill") },
             modifier = Modifier.fillMaxWidth(),
-        ) { Text(if (state.isBackingUp) "正在备份…" else "导出本地备份") }
-        Button(
+        )
+        PrimaryActionButton(
+            label = if (state.isRestoring) "正在读取…" else "从备份恢复",
             enabled = !state.isBackingUp && !state.isRestoring && state.restorePreview == null,
             onClick = { restoreLauncher.launch(arrayOf("application/json")) },
             modifier = Modifier.fillMaxWidth(),
-        ) { Text(if (state.isRestoring) "正在读取…" else "从备份恢复") }
+        )
         Text(PRIVACY_WARNING, style = MaterialTheme.typography.bodySmall)
         state.backupExportMessage?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
         Text("成员", style = MaterialTheme.typography.titleLarge)
         state.members.forEach { member ->
             Card(modifier = Modifier.fillMaxWidth()) {
                 Row(modifier = Modifier.padding(16.dp)) {
-                    Text(member.name, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { viewModel.showArchiveConfirmation(member.id) }) { Text("归档") }
+                    Text(member.name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 2)
+                    TextButton(onClick = { viewModel.showArchiveConfirmation(member.id) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("归档") }
                 }
             }
         }
         var showEditor = remember { androidx.compose.runtime.mutableStateOf(false) }
-        Button(onClick = { showEditor.value = true }, modifier = Modifier.fillMaxWidth()) { Text("新增成员") }
+        PrimaryActionButton("新增成员", { showEditor.value = true }, modifier = Modifier.fillMaxWidth())
         if (showEditor.value) {
             MemberEditor(
                 onDismiss = { showEditor.value = false },
@@ -95,9 +99,9 @@ fun SettingsScreen(
             title = { Text("归档成员？") },
             text = { Text("归档后将停止未来提醒，但历史记录会保留。") },
             confirmButton = {
-                TextButton(onClick = { viewModel.archiveMember(memberId) }) { Text("确认归档") }
+                TextButton(onClick = { viewModel.archiveMember(memberId) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("确认归档") }
             },
-            dismissButton = { TextButton(onClick = viewModel::dismissArchiveConfirmation) { Text("取消") } },
+            dismissButton = { TextButton(onClick = viewModel::dismissArchiveConfirmation, modifier = Modifier.heightIn(min = 48.dp)) { Text("取消") } },
         )
     }
     state.restorePreview?.let { preview ->
@@ -110,9 +114,9 @@ fun SettingsScreen(
             confirmButton = {
                 TextButton(onClick = {
                     viewModel.confirmRestore()
-                }) { Text("确认覆盖恢复") }
+                }, modifier = Modifier.heightIn(min = 48.dp)) { Text("确认覆盖恢复") }
             },
-            dismissButton = { TextButton(onClick = viewModel::dismissRestoreConfirmation) { Text("取消") } },
+            dismissButton = { TextButton(onClick = viewModel::dismissRestoreConfirmation, modifier = Modifier.heightIn(min = 48.dp)) { Text("取消") } },
         )
     }
 }

@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -36,10 +38,25 @@ fun ReminderScreen(
 ) {
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         if (state.isLoading) {
-            CircularProgressIndicator(modifier = Modifier.padding(32.dp))
+            Column(
+                modifier = Modifier.fillMaxSize().padding(32.dp),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                CircularProgressIndicator()
+                Text("正在加载提醒…", style = MaterialTheme.typography.bodyLarge)
+            }
             return@Surface
         }
-        val event = state.event ?: return@Surface
+        val event = state.event
+        if (event == null) {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(32.dp),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(state.errorMessage ?: "提醒已不可用", style = MaterialTheme.typography.titleLarge)
+            }
+            return@Surface
+        }
         ReminderContent(state, event, zoneId, onTake, onSnooze)
     }
 }
@@ -56,8 +73,9 @@ private fun ReminderContent(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp, vertical = 32.dp),
-        verticalArrangement = Arrangement.Center,
+        verticalArrangement = Arrangement.Top,
     ) {
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(24.dp)) {
@@ -90,17 +108,17 @@ private fun ReminderContent(
                         .semantics { contentDescription = "我已吃药" },
                 ) { Text("我已吃药", fontSize = 18.sp) }
                 Spacer(Modifier.height(12.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedButton(
                         onClick = { onSnooze(5) },
                         enabled = enabled,
-                        modifier = Modifier.weight(1f).sizeIn(minHeight = 52.dp),
-                    ) { Text("稍后 5 分钟") }
+                        modifier = Modifier.fillMaxWidth().sizeIn(minHeight = 52.dp),
+                    ) { Text("稍后 5 分钟", style = MaterialTheme.typography.labelLarge) }
                     OutlinedButton(
                         onClick = { onSnooze(10) },
                         enabled = enabled,
-                        modifier = Modifier.weight(1f).sizeIn(minHeight = 52.dp),
-                    ) { Text("稍后 10 分钟") }
+                        modifier = Modifier.fillMaxWidth().sizeIn(minHeight = 52.dp),
+                    ) { Text("稍后 10 分钟", style = MaterialTheme.typography.labelLarge) }
                 }
                 state.errorMessage?.let { message ->
                     Spacer(Modifier.height(12.dp))
