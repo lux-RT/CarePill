@@ -22,3 +22,19 @@
 ## Notes
 
 - `CarePillRepository.observeAllMembers()` defaults to the existing active-member stream for compatibility; Room overrides it to include archived members for history filtering.
+
+## Round 1 fix
+
+- Default `zoneProvider` now reads `ZoneId.systemDefault()` at call time rather than capturing `clock.zone`; tests can still inject a provider.
+- Confirming a stale, missing, or no-longer-missed event now closes the correction dialog, clears pending state, and exposes a concise error.
+- Added regression coverage for the production zone seam and stale correction state.
+
+Round 1 verification:
+
+- `./gradlew testDebugUnitTest --offline` — PASS (87 tests).
+- `./gradlew lintDebug --offline` — PASS.
+- `./gradlew assembleDebug --offline` — PASS.
+- `./gradlew assembleRelease --offline` — PASS.
+- `./gradlew compileDebugAndroidTestKotlin --offline` — PASS.
+- `./gradlew connectedDebugAndroidTest ... --offline` — not runnable: `No connected devices!`.
+- `git diff --check` — PASS.

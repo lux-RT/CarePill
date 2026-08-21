@@ -32,7 +32,7 @@ class RecordsViewModel(
     private val repository: CarePillRepository,
     private val coordinator: ReminderCoordinator,
     private val clock: Clock = Clock.systemDefaultZone(),
-    private val zoneProvider: () -> ZoneId = { clock.zone },
+    private val zoneProvider: () -> ZoneId = { ZoneId.systemDefault() },
     ticker: Flow<Unit> = kotlinx.coroutines.flow.emptyFlow(),
 ) : ViewModel() {
     private val initialZone = zoneProvider()
@@ -116,8 +116,28 @@ class RecordsViewModel(
 
     fun confirmCorrection(eventId: Long) {
         val current = _state.value
-        val event = current.records.firstOrNull { it.event.id == eventId }?.event ?: return
-        if (!canCorrect(event) || eventId in current.pendingCorrectionIds) return
+        val event = current.records.firstOrNull { it.event.id == eventId }?.event
+        if (event == null) {
+            _state.update {
+                it.copy(
+                    correctionEventId = null,
+                    pendingCorrectionIds = it.pendingCorrectionIds - eventId,
+                    errorMessage = "记录不存在，未能补记",
+                )
+            }
+            return
+        }
+        if (!canCorrect(event)) {
+            _state.update {
+                it.copy(
+                    correctionEventId = null,
+                    pendingCorrectionIds = it.pendingCorrectionIds - eventId,
+                    errorMessage = "该记录已不是漏服状态，未补记",
+                )
+            }
+            return
+        }
+        if (eventId in current.pendingCorrectionIds) return
         _state.update {
             it.copy(
                 correctionEventId = null,

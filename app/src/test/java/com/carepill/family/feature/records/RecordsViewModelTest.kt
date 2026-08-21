@@ -37,6 +37,20 @@ class RecordsViewModelTest {
         )
     }
 
+    @Test fun default_zone_provider_uses_system_zone_not_clock_zone() = runTest {
+        val clockZone = ZoneId.of("America/Los_Angeles")
+        val repository = FakeRepository()
+        val viewModel = RecordsViewModel(repository, FakeCoordinator(), Clock.fixed(now, clockZone))
+        runCurrent()
+
+        val systemZone = ZoneId.systemDefault()
+        assertEquals(systemZone, viewModel.state.value.zoneId)
+        assertEquals(
+            YearMonth.now(Clock.fixed(now, systemZone)).atDay(1).atStartOfDay(systemZone).toInstant(),
+            repository.ranges.single().startInclusive,
+        )
+    }
+
     @Test fun taken_statistics_include_manual_records_but_missed_only_missed() = runTest {
         val repository = FakeRepository(
             events = listOf(
@@ -124,6 +138,22 @@ class RecordsViewModelTest {
         assertFalse(viewModel.state.value.pendingCorrectionIds.contains(missed.id))
     }
 
+    @Test fun correction_is_cleared_when_record_is_no_longer_missed() = runTest {
+        val missed = event(1, DoseStatus.MISSED)
+        val repository = FakeRepository(events = listOf(missed))
+        val viewModel = RecordsViewModel(repository, FakeCoordinator(), Clock.fixed(now, shanghai), { shanghai })
+        runCurrent()
+        viewModel.requestCorrection(missed.id)
+        repository.emitEvents(listOf(missed.copy(status = DoseStatus.TAKEN)))
+        runCurrent()
+        viewModel.confirmCorrection(missed.id)
+        runCurrent()
+
+        assertNull(viewModel.state.value.correctionEventId)
+        assertTrue(viewModel.state.value.pendingCorrectionIds.isEmpty())
+        assertNotNull(viewModel.state.value.errorMessage)
+    }
+
     @Test fun rows_keep_original_snapshot_fields_and_local_scheduled_time() = runTest {
         val original = event(1, DoseStatus.MANUALLY_RECORDED).copy(
             scheduledAt = Instant.parse("2026-08-19T16:30:00Z"),
@@ -161,16 +191,16 @@ class RecordsViewModelTest {
         noteSnapshot = "备注$id",
     )
 
-    private class FakeRepository(
-        private val events: List<DoseEvent> = emptyList(),
-    ) : CarePillRepository {
+    private class FakeRepository(events: List<DoseEvent> = emptyList()) : CarePillRepository {
+        private val eventState = MutableStateFlow(events)
         val ranges = mutableListOf<InstantRange>()
         val memberIds = mutableListOf<Long?>()
         val zones = mutableListOf<ZoneId>()
+        fun emitEvents(events: List<DoseEvent>) { eventState.value = events }
         override fun observeHome(now: Instant, zoneId: ZoneId): Flow<List<HomePlan>> = emptyFlow()
         override fun observeRecords(range: InstantRange, memberId: Long?): Flow<List<DoseEvent>> {
             ranges += range; memberIds += memberId; zones += zoneFrom(range)
-            return flowOf(events)
+            return eventState
         }
         override fun observeMembers(): Flow<List<Member>> = flowOf(listOf(Member(7, "归档爸爸")))
         override fun observeAllMembers(): Flow<List<Member>> = flowOf(listOf(Member(7, "归档爸爸")))
@@ -179,7 +209,7 @@ class RecordsViewModelTest {
         override suspend fun setPausedDate(planId: Long, date: LocalDate?) = Unit
         override suspend fun activePlans(): List<MedicationPlan> = emptyList()
         override suspend fun plan(planId: Long): MedicationPlan? = null
-        override suspend fun event(eventId: Long): DoseEvent? = events.firstOrNull { it.id == eventId }
+        override suspend fun event(eventId: Long): DoseEvent? = eventState.value.firstOrNull { it.id == eventId }
         override suspend fun saveEvent(event: DoseEvent): Long = event.id
         override suspend fun pendingEvents(planId: Long): List<DoseEvent> = emptyList()
         override suspend fun reminderTimeSlots(planId: Long): List<ReminderTimeSlot> = emptyList()
