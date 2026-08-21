@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.carepill.family.ui.components.StatusLabel
+import com.carepill.family.ui.components.StatusTone
 
 @Composable
 fun PermissionOnboardingScreen(
@@ -30,7 +31,10 @@ fun PermissionOnboardingScreen(
             state.permissionStatuses.forEach { status ->
                 Row(modifier = Modifier.fillMaxWidth()) {
                     Text(status.label, modifier = Modifier.weight(1f))
-                    StatusLabel(if (status.granted) "已开启" else "未开启", positive = status.granted)
+                    StatusLabel(
+                        text = if (status.granted) "已开启" else "未开启",
+                        tone = if (status.granted) StatusTone.SUCCESS else StatusTone.WARNING,
+                    )
                 }
             }
             if (state.nextStep != PermissionStep.COMPLETE) {

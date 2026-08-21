@@ -2,6 +2,8 @@ package com.carepill.family.feature.records
 
 import com.carepill.family.core.model.DoseEvent
 import com.carepill.family.core.model.Member
+import com.carepill.family.core.model.DoseStatus
+import com.carepill.family.ui.components.StatusTone
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.YearMonth
@@ -55,6 +57,13 @@ fun doseStatusLabel(status: com.carepill.family.core.model.DoseStatus): String =
     com.carepill.family.core.model.DoseStatus.MANUALLY_RECORDED -> "手动补记"
     com.carepill.family.core.model.DoseStatus.PAUSED_TODAY -> "今日暂停"
     com.carepill.family.core.model.DoseStatus.UNABLE_TO_NOTIFY -> "未能提醒"
+}
+
+fun doseStatusTone(status: DoseStatus): StatusTone = when (status) {
+    DoseStatus.TAKEN, DoseStatus.MANUALLY_RECORDED -> StatusTone.SUCCESS
+    DoseStatus.RINGING, DoseStatus.SNOOZED -> StatusTone.WARNING
+    DoseStatus.SCHEDULED, DoseStatus.PAUSED_TODAY -> StatusTone.NEUTRAL
+    DoseStatus.MISSED, DoseStatus.UNABLE_TO_NOTIFY -> StatusTone.ERROR
 }
 
 fun unableReasonLabel(reason: com.carepill.family.core.model.UnableReason?): String? = reason?.let {

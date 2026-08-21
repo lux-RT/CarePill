@@ -34,12 +34,21 @@ fun PrimaryActionButton(
     }
 }
 
+enum class StatusTone { SUCCESS, WARNING, NEUTRAL, ERROR }
+
 @Composable
-fun StatusLabel(text: String, positive: Boolean = false, modifier: Modifier = Modifier) {
+fun StatusLabel(text: String, tone: StatusTone = StatusTone.NEUTRAL, modifier: Modifier = Modifier) {
+    val (containerColor, textColor) = when (tone) {
+        StatusTone.SUCCESS -> MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
+        StatusTone.WARNING -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
+        StatusTone.NEUTRAL -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
+        StatusTone.ERROR -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
+    }
     Surface(
-        modifier = modifier.semantics { contentDescription = text },
-        color = if (positive) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.errorContainer,
-        contentColor = if (positive) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onErrorContainer,
+        // Keep the visible Text as the single TalkBack announcement; parent semantics would duplicate it.
+        modifier = modifier,
+        color = containerColor,
+        contentColor = textColor,
         shape = MaterialTheme.shapes.small,
     ) {
         Text(text, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium)

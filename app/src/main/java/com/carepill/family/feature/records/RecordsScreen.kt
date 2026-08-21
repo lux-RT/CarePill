@@ -32,13 +32,18 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.carepill.family.core.model.DoseStatus
+import com.carepill.family.core.model.UnableReason
 import com.carepill.family.ui.components.CarePillEmptyState
 import com.carepill.family.ui.components.PrimaryActionButton
 import com.carepill.family.ui.components.StatusLabel
 import java.time.format.DateTimeFormatter
 
 @Composable
-fun RecordsScreen(viewModel: RecordsViewModel, modifier: Modifier = Modifier) {
+fun RecordsScreen(
+    viewModel: RecordsViewModel,
+    modifier: Modifier = Modifier,
+    onRepair: (UnableReason) -> Unit = {},
+) {
     val state by viewModel.state.collectAsState()
     val lifecycleOwner = LocalLifecycleOwner.current
     val timeFormatter = remember { DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm") }
@@ -98,6 +103,7 @@ fun RecordsScreen(viewModel: RecordsViewModel, modifier: Modifier = Modifier) {
                 correctionEnabled = viewModel.canCorrect(row.event),
                 correctionPending = row.event.id in state.pendingCorrectionIds,
                 onCorrection = { viewModel.requestCorrection(row.event.id) },
+                onRepair = onRepair,
             )
         }
     }
@@ -123,6 +129,7 @@ private fun RecordCard(
     correctionEnabled: Boolean,
     correctionPending: Boolean,
     onCorrection: () -> Unit,
+    onRepair: (UnableReason) -> Unit,
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -130,11 +137,14 @@ private fun RecordCard(
             Text(row.memberName, style = MaterialTheme.typography.titleLarge, maxLines = 2)
             Text("${row.medicineName} · ${row.dosage}", style = MaterialTheme.typography.bodyLarge, maxLines = 2)
             if (row.note.isNotBlank()) Text("备注：${row.note}", style = MaterialTheme.typography.bodyLarge, maxLines = 2)
-            StatusLabel(doseStatusLabel(row.event.status), positive = row.event.status == DoseStatus.TAKEN)
+            StatusLabel(doseStatusLabel(row.event.status), tone = doseStatusTone(row.event.status))
             when (row.event.status) {
                 DoseStatus.TAKEN -> row.event.confirmedAt?.let { Text("确认时间：${it.atZone(zoneId).format(formatter)}") }
                 DoseStatus.MANUALLY_RECORDED -> row.event.manuallyRecordedAt?.let { Text("补记时间：${it.atZone(zoneId).format(formatter)}") }
-                DoseStatus.UNABLE_TO_NOTIFY -> unableReasonLabel(row.event.unableReason)?.let { Text("原因：$it") }
+                DoseStatus.UNABLE_TO_NOTIFY -> row.event.unableReason?.let { reason ->
+                    unableReasonLabel(reason)?.let { Text("原因：$it", style = MaterialTheme.typography.bodyLarge) }
+                    PrimaryActionButton(repairActionLabel(reason), onClick = { onRepair(reason) })
+                }
                 else -> Unit
             }
             if (correctionEnabled) {

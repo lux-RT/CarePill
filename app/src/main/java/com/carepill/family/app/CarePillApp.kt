@@ -28,12 +28,15 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.carepill.family.feature.home.HomeScreen
 import com.carepill.family.feature.home.HomePermissionSettings
+import com.carepill.family.feature.home.HomePermissionReason
 import com.carepill.family.feature.home.HomeViewModel
 import com.carepill.family.reminder.PermissionSnapshot
 import com.carepill.family.feature.plan.PlanEditorScreen
 import com.carepill.family.feature.plan.PlanEditorViewModel
 import com.carepill.family.feature.records.RecordsScreen
 import com.carepill.family.feature.records.RecordsViewModel
+import com.carepill.family.feature.records.RepairTarget
+import com.carepill.family.feature.records.repairTarget
 import com.carepill.family.feature.settings.DeviceHelpScreen
 import com.carepill.family.feature.settings.PermissionOnboardingHost
 import com.carepill.family.feature.settings.SettingsScreen
@@ -126,7 +129,16 @@ private fun CarePillNavHost(navController: NavHostController, container: AppCont
                             ) as T
                     },
                 )
-                RecordsScreen(recordsViewModel)
+                RecordsScreen(
+                    viewModel = recordsViewModel,
+                    onRepair = { reason ->
+                        when (repairTarget(reason)) {
+                            RepairTarget.NOTIFICATION_SETTINGS -> HomePermissionSettings.open(context, HomePermissionReason.NOTIFICATIONS)
+                            RepairTarget.EXACT_ALARM_SETTINGS -> HomePermissionSettings.open(context, HomePermissionReason.EXACT_ALARMS)
+                            RepairTarget.DEVICE_HELP -> navController.navigate(Destination.DeviceHelp.route)
+                        }
+                    },
+                )
             }
             composable(Destination.Settings.route) {
                 val settingsViewModel: SettingsViewModel = viewModel(
