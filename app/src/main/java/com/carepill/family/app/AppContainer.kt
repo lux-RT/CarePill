@@ -14,6 +14,7 @@ import com.carepill.family.reminder.NotificationController
 import com.carepill.family.reminder.ReminderCoordinator
 import com.carepill.family.reminder.ReminderPresentationStopper
 import com.carepill.family.reminder.ReminderService
+import com.carepill.family.reminder.ReminderOperationGate
 
 /** The single owner of application-scoped data and reminder dependencies. */
 class AppContainer(context: Context) {
@@ -23,6 +24,7 @@ class AppContainer(context: Context) {
     val repository: CarePillRepository by lazy { RoomCarePillRepository(database) }
     val alarmScheduler: AlarmScheduler by lazy { AndroidAlarmScheduler(appContext) }
     val notificationController: NotificationController by lazy { NotificationController(appContext) }
+    val reminderOperationGate = ReminderOperationGate()
     val reminderCoordinator: ReminderCoordinator by lazy {
         DefaultReminderCoordinator(
             repository,
@@ -30,6 +32,7 @@ class AppContainer(context: Context) {
             DefaultReminderStateMachine(),
             alarmScheduler,
             ReminderPresentationStopper { eventId -> ReminderService.stop(appContext, eventId) },
+            reminderOperationGate,
         )
     }
     val backupManager: BackupManager by lazy {
@@ -39,6 +42,7 @@ class AppContainer(context: Context) {
             reminderCoordinator,
             alarmScheduler,
             ReminderPresentationStopper { eventId -> ReminderService.stop(appContext, eventId) },
+            operationGate = reminderOperationGate,
         )
     }
 }

@@ -35,6 +35,10 @@ interface ReminderCoordinator {
     suspend fun reconcileAll(now: Instant, zoneId: ZoneId, cause: ReconcileCause)
 }
 
+interface ReminderCoordinatorInsideGate {
+    suspend fun reconcileAllInsideGate(now: Instant, zoneId: ZoneId, cause: ReconcileCause)
+}
+
 sealed interface ApplyResult {
     data object Missing : ApplyResult
     data class Ignored(val event: DoseEvent) : ApplyResult
@@ -64,10 +68,12 @@ class DefaultReminderCoordinator(
     private val stateMachine: ReminderStateMachine,
     private val scheduler: AlarmScheduler,
     private val presentationStopper: ReminderPresentationStopper = ReminderPresentationStopper { },
-) : ReminderCoordinator {
+    private val operationGate: ReminderOperationGate = ReminderOperationGate(),
+) : ReminderCoordinator, ReminderCoordinatorInsideGate {
     private val eventActionLocks = Array(EVENT_LOCK_STRIPES) { Mutex() }
 
-    override suspend fun stopPlan(planId: Long, now: Instant) {
+    override suspend fun stopPlan(planId: Long, now: Instant) = operationGate.exclusive { stopPlanUnlocked(planId, now) }
+    private suspend fun stopPlanUnlocked(planId: Long, now: Instant) {
         repository.pendingEvents(planId)
             .forEach { event ->
                 when (event.status) {
@@ -82,7 +88,8 @@ class DefaultReminderCoordinator(
                 }
             }
     }
-    override suspend fun reconcilePlan(planId: Long, now: Instant, zoneId: ZoneId) {
+    override suspend fun reconcilePlan(planId: Long, now: Instant, zoneId: ZoneId) = operationGate.exclusive { reconcilePlanUnlocked(planId, now, zoneId) }
+    private suspend fun reconcilePlanUnlocked(planId: Long, now: Instant, zoneId: ZoneId) {
         val pending = repository.pendingEvents(planId)
         for (event in pending) {
             if (event.status in REPLACEABLE_STATUSES) cancelAlarms(event)
@@ -102,7 +109,7 @@ class DefaultReminderCoordinator(
         }
     }
 
-    override suspend fun apply(eventId: Long, action: DoseAction, now: Instant, zoneId: ZoneId): ApplyResult =
+    override suspend fun apply(eventId: Long, action: DoseAction, now: Instant, zoneId: ZoneId): ApplyResult = operationGate.exclusive {
         eventActionLock(eventId).withLock {
             val event = repository.event(eventId) ?: return@withLock ApplyResult.Missing
             val transition = stateMachine.transition(event, action, now)
@@ -112,8 +119,10 @@ class DefaultReminderCoordinator(
             executeEffects(transition.event, transition.effects, now, zoneId)
             ApplyResult.Applied(repository.event(eventId) ?: transition.event)
         }
+    }
 
-    override suspend fun pauseToday(planId: Long, date: LocalDate, now: Instant, zoneId: ZoneId) {
+    override suspend fun pauseToday(planId: Long, date: LocalDate, now: Instant, zoneId: ZoneId) = operationGate.exclusive { pauseTodayUnlocked(planId, date, now, zoneId) }
+    private suspend fun pauseTodayUnlocked(planId: Long, date: LocalDate, now: Instant, zoneId: ZoneId) {
         repository.setPausedDate(planId, date)
         repository.pendingEvents(planId)
             .filter { it.status in REPLACEABLE_STATUSES }
@@ -124,17 +133,20 @@ class DefaultReminderCoordinator(
                     executeEffects(transition.event, transition.effects, now, zoneId, ensureNextOccurrence = false)
                 }
             }
-        reconcilePlan(planId, now, zoneId)
+        reconcilePlanUnlocked(planId, now, zoneId)
     }
 
-    override suspend fun resumeToday(planId: Long, now: Instant, zoneId: ZoneId) {
+    override suspend fun resumeToday(planId: Long, now: Instant, zoneId: ZoneId) = operationGate.exclusive { resumeTodayUnlocked(planId, now, zoneId) }
+    private suspend fun resumeTodayUnlocked(planId: Long, now: Instant, zoneId: ZoneId) {
         repository.setPausedDate(planId, null)
-        reconcilePlan(planId, now, zoneId)
+        reconcilePlanUnlocked(planId, now, zoneId)
     }
 
-    override suspend fun reconcileAll(now: Instant, zoneId: ZoneId, cause: ReconcileCause) {
+    override suspend fun reconcileAll(now: Instant, zoneId: ZoneId, cause: ReconcileCause) = operationGate.exclusive { reconcileAllUnlocked(now, zoneId, cause) }
+    override suspend fun reconcileAllInsideGate(now: Instant, zoneId: ZoneId, cause: ReconcileCause) = reconcileAllUnlocked(now, zoneId, cause)
+    private suspend fun reconcileAllUnlocked(now: Instant, zoneId: ZoneId, cause: ReconcileCause) {
         repository.activePlans().sortedBy { it.id }.forEach { plan ->
-            reconcilePlan(plan.id, now, zoneId)
+            reconcilePlanUnlocked(plan.id, now, zoneId)
         }
     }
 
@@ -157,7 +169,7 @@ class DefaultReminderCoordinator(
                 CoordinatorEffect.CancelExpiry -> scheduler.cancelExpiry(event.id)
                 CoordinatorEffect.StopPresentation -> Unit
                 CoordinatorEffect.EnsureNextOccurrence -> if (ensureNextOccurrence) {
-                    event.planId?.let { reconcilePlan(it, now, zoneId) }
+                    event.planId?.let { reconcilePlanUnlocked(it, now, zoneId) }
                 }
             }
         }

@@ -12,6 +12,8 @@ import com.carepill.family.reminder.AlarmScheduler
 import com.carepill.family.reminder.ReconcileCause
 import com.carepill.family.reminder.ReminderCoordinator
 import com.carepill.family.reminder.ReminderPresentationStopper
+import com.carepill.family.reminder.ReminderOperationGate
+import com.carepill.family.reminder.ReminderCoordinatorInsideGate
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.time.Clock
@@ -34,6 +36,7 @@ class BackupManager(
     private val clock: Clock = Clock.systemDefaultZone(),
     private val zoneIdProvider: () -> ZoneId = ZoneId::systemDefault,
     private val codec: BackupCodec = BackupCodec(),
+    private val operationGate: ReminderOperationGate = ReminderOperationGate(),
 ) {
     suspend fun preview(uri: Uri): BackupPreview = read(uri).let { backup ->
         BackupPreview(Instant.ofEpochMilli(backup.exportedAtEpochMillis), backup.members.size, backup.plans.size, backup.doseEvents.size)
@@ -46,7 +49,9 @@ class BackupManager(
             ?: throw BackupException.Invalid()
     }
 
-    suspend fun restore(uri: Uri): RestoreResult {
+    suspend fun restore(uri: Uri): RestoreResult = operationGate.exclusive { restoreInsideGate(uri) }
+
+    private suspend fun restoreInsideGate(uri: Uri): RestoreResult {
         val backup = read(uri) // No mutation or alarm cancellation before fully decoding and validating.
         val oldEventIds = database.doseEventDao().all().map { it.id }
         val rollbackSnapshot = File.createTempFile("carepill-restore-", ".carepill")
@@ -72,7 +77,10 @@ class BackupManager(
             try { presentationStopper.stop(id) } catch (error: Throwable) { if (error is CancellationException) throw error; warning = true }
         }
         return try {
-            coordinator.reconcileAll(Instant.now(clock), zoneIdProvider(), ReconcileCause.RESTORE)
+            val now = Instant.now(clock)
+            val insideGate = coordinator as? ReminderCoordinatorInsideGate
+            if (insideGate != null) insideGate.reconcileAllInsideGate(now, zoneIdProvider(), ReconcileCause.RESTORE)
+            else coordinator.reconcileAll(now, zoneIdProvider(), ReconcileCause.RESTORE)
             if (warning) RestoreResult.RestoredWithWarning else RestoreResult.Restored
         } catch (error: Throwable) {
             if (error is CancellationException) throw error
