@@ -2,6 +2,11 @@ package com.carepill.family.feature.settings.backup
 
 import com.carepill.family.core.model.DoseStatus
 import com.carepill.family.core.model.FrequencyType
+import com.carepill.family.core.model.DoseEvent
+import com.carepill.family.core.model.UnableReason
+import com.carepill.family.core.schedule.DefaultReminderStateMachine
+import com.carepill.family.core.schedule.DoseAction
+import java.time.Instant
 import java.io.ByteArrayInputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -53,6 +58,20 @@ class BackupCodecTest {
         assertTrue(runCatching { codec.encode(fixture().copy(reminderTimes = emptyList())) }.exceptionOrNull() is BackupException.Invalid)
     }
 
+    @Test fun accepts_optional_dosage_and_validates_every_production_event_status() {
+        productionEvents().forEach { event ->
+            codec.encode(fixture().copy(plans = fixture().plans.map { it.copy(dosage = "", note = "") }, doseEvents = listOf(event)))
+        }
+    }
+
+    @Test fun rejects_event_fields_that_do_not_belong_to_its_status_or_orphaned_reminder_reference() {
+        val event = fixture().doseEvents.single()
+
+        assertTrue(runCatching { codec.encode(fixture().copy(doseEvents = listOf(event.copy(status = DoseStatus.SCHEDULED, lastAlertedAtEpochMillis = 1)))) }.exceptionOrNull() is BackupException.Invalid)
+        assertTrue(runCatching { codec.encode(fixture().copy(doseEvents = listOf(event.copy(status = DoseStatus.RINGING, lastAlertedAtEpochMillis = null)))) }.exceptionOrNull() is BackupException.Invalid)
+        assertTrue(runCatching { codec.encode(fixture().copy(doseEvents = listOf(event.copy(planId = null, reminderTimeId = 3)))) }.exceptionOrNull() is BackupException.Invalid)
+    }
+
     @Test fun rejects_archived_member_active_plan_blank_and_out_of_range_dates() {
         assertTrue(runCatching { codec.encode(fixture().copy(plans = listOf(fixture().plans.single().copy(archivedAtEpochMillis = null)))) }.exceptionOrNull() is BackupException.Invalid)
         assertTrue(runCatching { codec.encode(fixture().copy(members = listOf(fixture().members.single().copy(name = "")))) }.exceptionOrNull() is BackupException.Invalid)
@@ -83,6 +102,30 @@ class BackupCodecTest {
         members = listOf(MemberBackup(1, "爸爸", 1_700_000_000_000, 1_760_000_000_000)),
         plans = listOf(PlanBackup(2, 1, "阿司匹林", "100mg", FrequencyType.DAILY, 0, "2026-01-01", "2026-12-31", "饭后", "2026-08-20", 1_760_000_000_000, 1_700_000_000_000, 1_750_000_000_000)),
         reminderTimes = listOf(ReminderTimeBackup(3, 2, 8, 30)),
-        doseEvents = listOf(DoseEventBackup(4, 2, 3, 1_770_000_000_000, null, DoseStatus.MANUALLY_RECORDED, null, null, 1_770_000_100_000, null, "爸爸", "阿司匹林", "100mg", "饭后")),
+        doseEvents = listOf(DoseEventBackup(4, 2, 3, 1_770_000_000_000, 1_770_000_050_000, DoseStatus.MANUALLY_RECORDED, null, null, 1_770_000_100_000, null, "爸爸", "阿司匹林", "100mg", "饭后")),
+    )
+
+    private fun productionEvents(): List<DoseEventBackup> {
+        val machine = DefaultReminderStateMachine()
+        val now = Instant.ofEpochMilli(1_770_000_050_000)
+        val scheduled = DoseEvent(4, 2, 3, Instant.ofEpochMilli(1_770_000_000_000), null, DoseStatus.SCHEDULED, null, null, null, null, "爸爸", "阿司匹林", "", "")
+        val ringing = machine.transition(scheduled, DoseAction.Alert, now).event
+        val missed = machine.transition(ringing, DoseAction.Expire, now).event
+        return listOf(
+            scheduled,
+            ringing,
+            machine.transition(ringing, DoseAction.Snooze(5), now).event,
+            machine.transition(scheduled, DoseAction.Take, now).event,
+            missed,
+            machine.transition(missed, DoseAction.ManualRecord, now).event,
+            machine.transition(scheduled, DoseAction.PauseToday, now).event,
+            machine.transition(scheduled, DoseAction.Unable(UnableReason.DEVICE_OFF), now).event,
+        ).map { it.toBackup() }
+    }
+
+    private fun DoseEvent.toBackup() = DoseEventBackup(
+        id, planId, reminderTimeId, scheduledAt.toEpochMilli(), lastAlertedAt?.toEpochMilli(), status,
+        snoozedUntil?.toEpochMilli(), confirmedAt?.toEpochMilli(), manuallyRecordedAt?.toEpochMilli(), unableReason,
+        memberNameSnapshot, medicineNameSnapshot, dosageSnapshot, noteSnapshot,
     )
 }

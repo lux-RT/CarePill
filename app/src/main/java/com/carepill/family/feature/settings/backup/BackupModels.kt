@@ -4,6 +4,7 @@ import com.carepill.family.core.model.DoseStatus
 import com.carepill.family.core.model.FrequencyType
 import com.carepill.family.core.model.UnableReason
 import java.time.Instant
+import android.net.Uri
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -65,6 +66,14 @@ data class BackupPreview(
     val planCount: Int,
     val eventCount: Int,
 )
+
+data class BackupExport(val displayName: String, val location: String)
+
+interface BackupOperations {
+    suspend fun preview(uri: Uri): BackupPreview
+    suspend fun export(uri: Uri): BackupExport
+    suspend fun restore(uri: Uri): RestoreResult
+}
 
 sealed class BackupException(message: String) : Exception(message) {
     class UnsupportedVersion(val version: Int) : BackupException("Unsupported backup version")

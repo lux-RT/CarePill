@@ -1,6 +1,7 @@
 package com.carepill.family.feature.plan
 
 import android.app.DatePickerDialog
+import com.carepill.family.core.schedule.PlanValidator
 import android.app.TimePickerDialog
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -233,7 +234,11 @@ private fun PlanEditorContent(
             initial.year,
             initial.monthValue - 1,
             initial.dayOfMonth,
-        ).apply { setOnDismissListener { datePickerTarget = null } }.show()
+        ).apply {
+            datePicker.minDate = PlanValidator.minSupportedDate.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+            datePicker.maxDate = PlanValidator.maxSupportedDate.plusDays(1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli() - 1
+            setOnDismissListener { datePickerTarget = null }
+        }.show()
     }
     if (state.showArchiveConfirmation) {
         AlertDialog(

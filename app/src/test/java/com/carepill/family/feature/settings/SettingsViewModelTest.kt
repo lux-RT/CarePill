@@ -12,6 +12,8 @@ import com.carepill.family.reminder.ApplyResult
 import com.carepill.family.reminder.PermissionSnapshot
 import com.carepill.family.reminder.ReconcileCause
 import com.carepill.family.reminder.ReminderCoordinator
+import com.carepill.family.feature.settings.backup.RestoreResult
+import com.carepill.family.feature.settings.backup.RestoreWarning
 import com.carepill.family.core.schedule.DoseAction
 import java.time.Instant
 import java.time.LocalDate
@@ -70,7 +72,7 @@ class SettingsViewModelTest {
 
     @Test fun refresh_on_resume_replaces_stale_permission_status() = runTest {
         var snapshot = PermissionSnapshot(false, true, true)
-        val viewModel = viewModel { snapshot }
+        val viewModel = viewModel(snapshot = { snapshot })
         runCurrent()
         assertEquals(PermissionStep.NOTIFICATIONS, viewModel.state.value.nextStep)
         snapshot = PermissionSnapshot(true, true, true)
@@ -121,6 +123,11 @@ class SettingsViewModelTest {
         assertEquals(listOf("stop:11", "archive:7"), repository.order)
         assertTrue(viewModel.state.value.archiveWarning!!.contains("成员已归档"))
         assertTrue(viewModel.state.value.errorMessage!!.contains("permission missing"))
+    }
+
+    @Test fun restore_warnings_name_the_actual_failed_side_effect() {
+        assertEquals("数据已恢复。旧提醒清理未完全完成。", RestoreResult.RestoredWithWarnings(setOf(RestoreWarning.ALARM_CLEANUP)).warningMessage())
+        assertEquals("数据已恢复。新提醒重建失败，请检查提醒权限后重试。", RestoreResult.RestoredWithWarnings(setOf(RestoreWarning.RECONCILE)).warningMessage())
     }
 
     private fun viewModel(snapshot: () -> PermissionSnapshot = { PermissionSnapshot(false, false, false) }) =

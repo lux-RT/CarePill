@@ -2,6 +2,7 @@ package com.carepill.family.feature.settings.backup
 
 import android.content.ContentResolver
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.room.withTransaction
 import com.carepill.family.data.local.CarePillDatabase
 import com.carepill.family.data.local.DoseEventEntity
@@ -25,8 +26,10 @@ import kotlinx.coroutines.CancellationException
 
 sealed interface RestoreResult {
     data object Restored : RestoreResult
-    data object RestoredWithWarning : RestoreResult
+    data class RestoredWithWarnings(val warnings: Set<RestoreWarning>) : RestoreResult
 }
+
+enum class RestoreWarning { ALARM_CLEANUP, PRESENTATION_CLEANUP, RECONCILE, TEMP_FILE_CLEANUP }
 
 class BackupManager internal constructor(
     private val contentResolver: ContentResolver,
@@ -38,25 +41,36 @@ class BackupManager internal constructor(
     private val zoneIdProvider: () -> ZoneId = ZoneId::systemDefault,
     private val codec: BackupCodec = BackupCodec(),
     private val operationGate: ReminderOperationGate = ReminderOperationGate(),
+    private val tempSnapshotStore: TempSnapshotStore,
     private val hooks: BackupRestoreHooks = BackupRestoreHooks(),
-) {
-    suspend fun preview(uri: Uri): BackupPreview = read(uri).let { backup ->
+) : BackupOperations {
+    override suspend fun preview(uri: Uri): BackupPreview = read(uri).let { backup ->
         BackupPreview(Instant.ofEpochMilli(backup.exportedAtEpochMillis), backup.members.size, backup.plans.size, backup.doseEvents.size)
     }
 
-    suspend fun export(uri: Uri) {
+    override suspend fun export(uri: Uri): BackupExport {
         val text = codec.encode(database.withTransaction { snapshot() })
         val bytes = BackupPayloadBounds.encoded(text)
         contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) }
             ?: throw BackupException.Invalid()
+        val displayName = try {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 }?.let(cursor::getString) else null
+            }
+        } catch (_: Exception) {
+            null
+        }.orEmpty().ifBlank { uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { null } ?: "备份文件" }
+        return BackupExport(displayName, "已保存到所选位置：$displayName")
     }
 
-    suspend fun restore(uri: Uri): RestoreResult = operationGate.exclusive { restoreInsideGate(uri) }
+    override suspend fun restore(uri: Uri): RestoreResult = operationGate.exclusive { restoreInsideGate(uri) }
 
     private suspend fun restoreInsideGate(uri: Uri): RestoreResult {
         val backup = read(uri) // No mutation or alarm cancellation before fully decoding and validating.
         val oldEventIds = database.doseEventDao().all().map { it.id }
-        val rollbackSnapshot = File.createTempFile("carepill-restore-", ".carepill")
+        val rollbackSnapshot = tempSnapshotStore.create()
+        var committed = false
+        var tempCleanupFailed = false
         try {
             rollbackSnapshot.writeBytes(BackupPayloadBounds.encoded(codec.encode(database.withTransaction { snapshot() })))
             hooks.onRollbackSnapshotCreated(rollbackSnapshot)
@@ -71,24 +85,31 @@ class BackupManager internal constructor(
                 database.reminderTimeDao().insertAll(backup.reminderTimes.map { it.toEntity() })
                 database.doseEventDao().insertAll(backup.doseEvents.map { it.toEntity() })
             }
+            committed = true
         } finally {
-            rollbackSnapshot.delete()
+            try {
+                if (!tempSnapshotStore.delete(rollbackSnapshot)) tempCleanupFailed = true
+            } catch (error: Throwable) {
+                if (error is CancellationException) throw error
+                tempCleanupFailed = true
+            }
         }
-        var warning = false
+        val warnings = linkedSetOf<RestoreWarning>()
+        if (committed && tempCleanupFailed) warnings += RestoreWarning.TEMP_FILE_CLEANUP
         oldEventIds.forEach { id ->
-            try { scheduler.cancelAlert(id) } catch (error: Throwable) { if (error is CancellationException) throw error; warning = true }
-            try { scheduler.cancelExpiry(id) } catch (error: Throwable) { if (error is CancellationException) throw error; warning = true }
-            try { presentationStopper.stop(id) } catch (error: Throwable) { if (error is CancellationException) throw error; warning = true }
+            try { scheduler.cancelAlert(id) } catch (error: Throwable) { if (error is CancellationException) throw error; warnings += RestoreWarning.ALARM_CLEANUP }
+            try { scheduler.cancelExpiry(id) } catch (error: Throwable) { if (error is CancellationException) throw error; warnings += RestoreWarning.ALARM_CLEANUP }
+            try { presentationStopper.stop(id) } catch (error: Throwable) { if (error is CancellationException) throw error; warnings += RestoreWarning.PRESENTATION_CLEANUP }
         }
         return try {
             val now = Instant.now(clock)
             val insideGate = coordinator as? ReminderCoordinatorInsideGate
             if (insideGate != null) insideGate.reconcileAllInsideGate(now, zoneIdProvider(), ReconcileCause.RESTORE)
             else coordinator.reconcileAll(now, zoneIdProvider(), ReconcileCause.RESTORE)
-            if (warning) RestoreResult.RestoredWithWarning else RestoreResult.Restored
+            if (warnings.isEmpty()) RestoreResult.Restored else RestoreResult.RestoredWithWarnings(warnings)
         } catch (error: Throwable) {
             if (error is CancellationException) throw error
-            RestoreResult.RestoredWithWarning
+            RestoreResult.RestoredWithWarnings(warnings + RestoreWarning.RECONCILE)
         }
     }
 
@@ -109,6 +130,21 @@ class BackupManager internal constructor(
         doseEvents = database.doseEventDao().all().map(DoseEventEntity::toBackup),
     )
 
+}
+
+internal interface TempSnapshotStore {
+    fun create(): File
+    fun delete(file: File): Boolean
+}
+
+internal class FileTempSnapshotStore(private val directory: File) : TempSnapshotStore {
+    override fun create(): File {
+        if (!directory.exists() && !directory.mkdirs()) throw BackupException.Invalid()
+        if (!directory.isDirectory) throw BackupException.Invalid()
+        return File.createTempFile("carepill-restore-", ".carepill", directory)
+    }
+
+    override fun delete(file: File): Boolean = file.delete()
 }
 
 internal class BackupRestoreHooks(

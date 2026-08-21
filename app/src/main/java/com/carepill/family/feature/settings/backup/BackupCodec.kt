@@ -1,6 +1,7 @@
 package com.carepill.family.feature.settings.backup
 
 import java.time.LocalDate
+import com.carepill.family.core.model.DoseStatus
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -37,17 +38,18 @@ class BackupCodec {
     fun validate(backup: CarePillBackup) {
         if (backup.formatVersion != CarePillBackup.FORMAT_VERSION) throw BackupException.UnsupportedVersion(backup.formatVersion)
         timestamp(backup.exportedAtEpochMillis)
+        collections(backup)
         unique(backup.members.map { it.id })
         unique(backup.plans.map { it.id })
         unique(backup.reminderTimes.map { it.id })
         unique(backup.doseEvents.map { it.id })
         backup.members.forEach { member ->
-            id(member.id); text(member.name, 1, 100); timestamp(member.createdAtEpochMillis); member.archivedAtEpochMillis?.let(::timestamp)
+            id(member.id); requiredText(member.name); timestamp(member.createdAtEpochMillis); member.archivedAtEpochMillis?.let(::timestamp)
         }
         val memberIds = backup.members.mapTo(mutableSetOf()) { it.id }
         backup.plans.forEach { plan ->
             id(plan.id); id(plan.memberId); if (plan.memberId !in memberIds) invalid()
-            text(plan.medicineName, 1, 200); text(plan.dosage, 1, 100); text(plan.note, 0, 2_000)
+            requiredText(plan.medicineName)
             if (backup.members.first { it.id == plan.memberId }.archivedAtEpochMillis != null && plan.archivedAtEpochMillis == null) invalid()
             if (plan.weekDays !in 0..127 || (plan.frequencyType.name == "WEEKLY" && plan.weekDays == 0)) invalid()
             val start = date(plan.startDate); plan.endDate?.let { if (date(it).isBefore(start)) invalid() }
@@ -65,19 +67,42 @@ class BackupCodec {
             event.lastAlertedAtEpochMillis?.let(::timestamp); event.snoozedUntilEpochMillis?.let(::timestamp)
             event.confirmedAtEpochMillis?.let(::timestamp); event.manuallyRecordedAtEpochMillis?.let(::timestamp)
             event.planId?.let { id(it); if (it !in planIds) invalid() }
+            if (event.planId == null && event.reminderTimeId != null) invalid()
             event.reminderTimeId?.let { timeId ->
                 id(timeId); val time = times[timeId] ?: invalid()
-                if (event.planId != null && time.planId != event.planId) invalid()
+                if (time.planId != event.planId) invalid()
             }
-            text(event.memberNameSnapshot, 1, 100); text(event.medicineNameSnapshot, 1, 200); text(event.dosageSnapshot, 1, 100); text(event.noteSnapshot, 0, 2_000)
-            when (event.status.name) {
-                "SNOOZED" -> if (event.snoozedUntilEpochMillis == null) invalid()
-                "TAKEN" -> if (event.confirmedAtEpochMillis == null) invalid()
-                "MANUALLY_RECORDED" -> if (event.manuallyRecordedAtEpochMillis == null) invalid()
-                "UNABLE_TO_NOTIFY" -> if (event.unableReason == null) invalid()
+            requiredText(event.memberNameSnapshot); requiredText(event.medicineNameSnapshot)
+            when (event.status) {
+                DoseStatus.SCHEDULED -> requireOnly(event)
+                DoseStatus.RINGING -> requireOnly(event, alert = true)
+                DoseStatus.SNOOZED -> requireOnly(event, alert = true, snooze = true)
+                DoseStatus.TAKEN -> requireOnly(event, alertOptional = true, confirmed = true)
+                DoseStatus.MISSED -> requireOnly(event, alert = true)
+                DoseStatus.MANUALLY_RECORDED -> requireOnly(event, alert = true, manual = true)
+                DoseStatus.PAUSED_TODAY -> requireOnly(event, alertOptional = true)
+                DoseStatus.UNABLE_TO_NOTIFY -> requireOnly(event, alertOptional = true, unable = true)
             }
-            if (event.status.name != "UNABLE_TO_NOTIFY" && event.unableReason != null) invalid()
         }
+    }
+
+    private fun collections(backup: CarePillBackup) {
+        if (backup.members.size > MAX_COLLECTION_ITEMS || backup.plans.size > MAX_COLLECTION_ITEMS ||
+            backup.reminderTimes.size > MAX_COLLECTION_ITEMS || backup.doseEvents.size > MAX_COLLECTION_ITEMS) invalid()
+    }
+
+    private fun requireOnly(
+        event: DoseEventBackup,
+        alert: Boolean = false,
+        alertOptional: Boolean = false,
+        snooze: Boolean = false,
+        confirmed: Boolean = false,
+        manual: Boolean = false,
+        unable: Boolean = false,
+    ) {
+        if ((alert && event.lastAlertedAtEpochMillis == null) || (!alert && !alertOptional && event.lastAlertedAtEpochMillis != null) ||
+            (snooze != (event.snoozedUntilEpochMillis != null)) || (confirmed != (event.confirmedAtEpochMillis != null)) ||
+            (manual != (event.manuallyRecordedAtEpochMillis != null)) || (unable != (event.unableReason != null))) invalid()
     }
 
     private fun CarePillBackup.sorted() = copy(
@@ -90,9 +115,16 @@ class BackupCodec {
     private fun unique(ids: List<Long>) { if (ids.size != ids.toSet().size) invalid() }
     private fun id(value: Long) { if (value <= 0) invalid() }
     private fun timestamp(value: Long) { if (value < 0 || value > MAX_EPOCH_MILLIS) invalid() }
-    private fun text(value: String, minimum: Int, maximum: Int) { if (value.length !in minimum..maximum) invalid() }
-    private fun date(value: String): LocalDate = try { LocalDate.parse(value) } catch (_: Exception) { invalid() }
+    private fun requiredText(value: String) { if (value.isBlank()) invalid() }
+    private fun date(value: String): LocalDate = try {
+        LocalDate.parse(value).also { if (it !in MIN_DATE..MAX_DATE) invalid() }
+    } catch (_: Exception) { invalid() }
     private fun invalid(): Nothing = throw BackupException.Invalid()
 
-    private companion object { const val MAX_EPOCH_MILLIS = 4_102_444_800_000L }
+    private companion object {
+        val MAX_EPOCH_MILLIS: Long = LocalDate.of(2101, 1, 1).atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
+        const val MAX_COLLECTION_ITEMS = 100_000
+        val MIN_DATE: LocalDate = LocalDate.of(1900, 1, 1)
+        val MAX_DATE: LocalDate = LocalDate.of(2100, 12, 31)
+    }
 }

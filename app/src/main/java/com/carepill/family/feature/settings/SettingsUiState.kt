@@ -28,6 +28,7 @@ data class SettingsUiState(
     val errorMessage: String? = null,
     val archiveWarning: String? = null,
     val isBackingUp: Boolean = false,
+    val backupExportMessage: String? = null,
     val isRestoring: Boolean = false,
     val restorePreview: BackupPreview? = null,
     val pendingRestoreUri: Uri? = null,

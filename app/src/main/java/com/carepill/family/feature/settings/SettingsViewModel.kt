@@ -4,8 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import android.net.Uri
 import com.carepill.family.data.CarePillRepository
-import com.carepill.family.feature.settings.backup.BackupManager
+import com.carepill.family.feature.settings.backup.BackupOperations
 import com.carepill.family.feature.settings.backup.RestoreResult
+import com.carepill.family.feature.settings.backup.RestoreWarning
 import com.carepill.family.reminder.PermissionSnapshot
 import com.carepill.family.reminder.ReconcileCause
 import com.carepill.family.reminder.ReminderCoordinator
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 
 sealed interface SettingsEffect {
     data object RequestNotificationPermission : SettingsEffect
@@ -31,7 +33,7 @@ class SettingsViewModel(
     private val coordinator: ReminderCoordinator,
     private val permissionSnapshotProvider: () -> PermissionSnapshot = { PermissionSnapshot(false, false, false) },
     private val clock: Clock = Clock.systemDefaultZone(),
-    private val backupManager: BackupManager? = null,
+    private val backupManager: BackupOperations? = null,
 ) : ViewModel() {
     private val _state = MutableStateFlow(SettingsUiState())
     val state: StateFlow<SettingsUiState> = _state
@@ -98,22 +100,34 @@ class SettingsViewModel(
     fun exportBackup(uri: Uri) {
         val manager = backupManager ?: return
         if (_state.value.isBackingUp) return
-        _state.update { it.copy(isBackingUp = true, errorMessage = null, backupWarning = null) }
+        _state.update { it.copy(isBackingUp = true, errorMessage = null, backupWarning = null, backupExportMessage = null) }
         viewModelScope.launch {
-            runCatching { manager.export(uri) }
-                .onSuccess { _state.update { it.copy(isBackingUp = false) } }
-                .onFailure { _state.update { it.copy(isBackingUp = false, errorMessage = "备份失败") } }
+            try {
+                val exported = manager.export(uri)
+                _state.update { it.copy(isBackingUp = false, backupExportMessage = exported.location) }
+            } catch (error: CancellationException) {
+                _state.update { it.copy(isBackingUp = false) }
+                throw error
+            } catch (_: Throwable) {
+                _state.update { it.copy(isBackingUp = false, errorMessage = "备份失败") }
+            }
         }
     }
 
     fun previewRestore(uri: Uri) {
         val manager = backupManager ?: return
         if (_state.value.isRestoring || _state.value.restorePreview != null) return
-        _state.update { it.copy(isRestoring = true, errorMessage = null, backupWarning = null) }
+        _state.update { it.copy(isRestoring = true, errorMessage = null, backupWarning = null, backupExportMessage = null) }
         viewModelScope.launch {
-            runCatching { manager.preview(uri) }
-                .onSuccess { preview -> _state.update { it.copy(isRestoring = false, restorePreview = preview, pendingRestoreUri = uri) } }
-                .onFailure { _state.update { it.copy(isRestoring = false, pendingRestoreUri = null, errorMessage = "备份文件无效或无法读取") } }
+            try {
+                val preview = manager.preview(uri)
+                _state.update { it.copy(isRestoring = false, restorePreview = preview, pendingRestoreUri = uri) }
+            } catch (error: CancellationException) {
+                _state.update { it.copy(isRestoring = false, pendingRestoreUri = null) }
+                throw error
+            } catch (_: Throwable) {
+                _state.update { it.copy(isRestoring = false, pendingRestoreUri = null, errorMessage = "备份文件无效或无法读取") }
+            }
         }
     }
 
@@ -127,16 +141,15 @@ class SettingsViewModel(
         if (_state.value.isRestoring || _state.value.restorePreview == null) return
         _state.update { it.copy(isRestoring = true, restorePreview = null, pendingRestoreUri = null, errorMessage = null, backupWarning = null) }
         viewModelScope.launch {
-            runCatching { manager.restore(uri) }
-                .onSuccess { result ->
-                    _state.update {
-                        it.copy(
-                            isRestoring = false,
-                            backupWarning = if (result == RestoreResult.RestoredWithWarning) "数据已恢复，但提醒重建失败。请检查提醒权限后重试。" else null,
-                        )
-                    }
-                }
-                .onFailure { _state.update { it.copy(isRestoring = false, errorMessage = "恢复失败") } }
+            try {
+                val result = manager.restore(uri)
+                _state.update { it.copy(isRestoring = false, backupWarning = result.warningMessage()) }
+            } catch (error: CancellationException) {
+                _state.update { it.copy(isRestoring = false) }
+                throw error
+            } catch (_: Throwable) {
+                _state.update { it.copy(isRestoring = false, errorMessage = "恢复失败") }
+            }
         }
     }
 
@@ -190,4 +203,15 @@ class SettingsViewModel(
         PermissionStep.FULL_SCREEN -> "允许全屏提醒后，重要提醒可以在锁屏时更醒目地显示。"
         PermissionStep.COMPLETE -> "所有提醒权限已准备好。"
     }
+}
+
+internal fun RestoreResult.warningMessage(): String? = when (this) {
+    RestoreResult.Restored -> null
+    is RestoreResult.RestoredWithWarnings -> buildList {
+        add("数据已恢复。")
+        if (RestoreWarning.ALARM_CLEANUP in warnings) add("旧提醒清理未完全完成。")
+        if (RestoreWarning.PRESENTATION_CLEANUP in warnings) add("旧提醒展示关闭未完全完成。")
+        if (RestoreWarning.RECONCILE in warnings) add("新提醒重建失败，请检查提醒权限后重试。")
+        if (RestoreWarning.TEMP_FILE_CLEANUP in warnings) add("恢复临时文件清理失败。")
+    }.joinToString("")
 }

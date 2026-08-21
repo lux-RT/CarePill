@@ -60,6 +60,11 @@ class PlanValidatorTest {
         assertTrue(PlanValidator.validate(draft).errors.containsKey("endDate"))
     }
 
+    @Test fun dates_outside_the_picker_supported_range_are_rejected() {
+        assertTrue(PlanValidator.validate(validDraft().copy(startDate = LocalDate.of(1899, 12, 31))).errors.containsKey("startDate"))
+        assertTrue(PlanValidator.validate(validDraft().copy(endDate = LocalDate.of(2101, 1, 1))).errors.containsKey("endDate"))
+    }
+
     private fun validDraft() = PlanDraft(
         memberId = 1L,
         medicineName = "阿司匹林",

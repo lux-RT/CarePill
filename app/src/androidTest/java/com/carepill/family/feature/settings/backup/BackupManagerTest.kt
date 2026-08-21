@@ -106,6 +106,7 @@ class BackupManagerTest {
         assertTrue(error is IllegalStateException)
         assertEquals(before, database.doseEventDao().all())
         assertTrue(snapshot != null)
+        assertEquals(ApplicationProvider.getApplicationContext<android.content.Context>().cacheDir, snapshot!!.parentFile)
         assertFalse(snapshot!!.exists())
     }
 
@@ -139,7 +140,7 @@ class BackupManagerTest {
             },
         ).restore(Uri.fromFile(file))
 
-        assertEquals(RestoreResult.RestoredWithWarning, result)
+        assertEquals(RestoreResult.RestoredWithWarnings(setOf(RestoreWarning.ALARM_CLEANUP, RestoreWarning.PRESENTATION_CLEANUP)), result)
         assertEquals(listOf(17L), failures.cancelledExpiry)
         assertEquals(listOf(17L), stopped)
         assertEquals(listOf(ReconcileCause.RESTORE), coordinator.causes)
@@ -150,7 +151,7 @@ class BackupManagerTest {
         manager().export(Uri.fromFile(file))
         val failingCoordinator = RecordingCoordinator(failReconcile = true)
 
-        assertEquals(RestoreResult.RestoredWithWarning, manager(coordinator = failingCoordinator).restore(Uri.fromFile(file)))
+        assertEquals(RestoreResult.RestoredWithWarnings(setOf(RestoreWarning.RECONCILE)), manager(coordinator = failingCoordinator).restore(Uri.fromFile(file)))
         assertEquals(listOf(ReconcileCause.RESTORE), failingCoordinator.causes)
     }
 
@@ -193,11 +194,29 @@ class BackupManagerTest {
         assertTrue(repository.entered)
     }
 
+    @Test fun committed_restore_reports_temp_cleanup_failure() = runTest {
+        seed(archived = false)
+        manager().export(Uri.fromFile(file))
+        var snapshot: File? = null
+        val store = object : TempSnapshotStore {
+            private val delegate = FileTempSnapshotStore(ApplicationProvider.getApplicationContext<android.content.Context>().cacheDir)
+            override fun create(): File = delegate.create().also { snapshot = it }
+            override fun delete(file: File): Boolean = false
+        }
+
+        assertEquals(
+            RestoreResult.RestoredWithWarnings(setOf(RestoreWarning.TEMP_FILE_CLEANUP)),
+            manager(tempSnapshotStore = store).restore(Uri.fromFile(file)),
+        )
+        snapshot?.delete()
+    }
+
     private fun manager(
         coordinator: ReminderCoordinator = this.coordinator,
         scheduler: AlarmScheduler = this.scheduler,
         presentationStopper: com.carepill.family.reminder.ReminderPresentationStopper = com.carepill.family.reminder.ReminderPresentationStopper { },
         operationGate: ReminderOperationGate = ReminderOperationGate(),
+        tempSnapshotStore: TempSnapshotStore = FileTempSnapshotStore(ApplicationProvider.getApplicationContext<android.content.Context>().cacheDir),
         hooks: BackupRestoreHooks = BackupRestoreHooks(),
     ) = BackupManager(
         ApplicationProvider.getApplicationContext<android.content.Context>().contentResolver,
@@ -206,6 +225,7 @@ class BackupManagerTest {
         scheduler,
         presentationStopper,
         operationGate = operationGate,
+        tempSnapshotStore = tempSnapshotStore,
         hooks = hooks,
     )
 

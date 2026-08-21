@@ -27,6 +27,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.carepill.family.feature.home.HomePermissionReason
 import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 
 @Composable
 fun SettingsScreen(
@@ -63,6 +66,8 @@ fun SettingsScreen(
             onClick = { restoreLauncher.launch(arrayOf("application/json")) },
             modifier = Modifier.fillMaxWidth(),
         ) { Text(if (state.isRestoring) "正在读取…" else "从备份恢复") }
+        Text(PRIVACY_WARNING, style = MaterialTheme.typography.bodySmall)
+        state.backupExportMessage?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
         Text("成员", style = MaterialTheme.typography.titleLarge)
         state.members.forEach { member ->
             Card(modifier = Modifier.fillMaxWidth()) {
@@ -99,7 +104,9 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = viewModel::dismissRestoreConfirmation,
             title = { Text("覆盖现有数据？") },
-            text = { Text("将恢复 ${preview.memberCount} 位成员、${preview.planCount} 个用药计划和 ${preview.eventCount} 条记录。此操作会覆盖当前所有本地数据，且无法撤销。") },
+            text = {
+                Text("备份导出时间：${formatExportedAt(preview.exportedAt)}\n将恢复 ${preview.memberCount} 位成员、${preview.planCount} 个用药计划和 ${preview.eventCount} 条记录。此操作会覆盖当前所有本地数据，且无法撤销。\n\n$PRIVACY_WARNING")
+            },
             confirmButton = {
                 TextButton(onClick = {
                     viewModel.confirmRestore()
@@ -109,3 +116,8 @@ fun SettingsScreen(
         )
     }
 }
+
+internal const val PRIVACY_WARNING = "备份包含家人姓名和用药历史等健康数据，请勿公开上传或分享给无关人员。"
+
+internal fun formatExportedAt(exportedAt: java.time.Instant): String =
+    DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM).withZone(ZoneId.systemDefault()).format(exportedAt)

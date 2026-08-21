@@ -28,4 +28,10 @@ class SettingsScreenTest {
         composeRule.onNodeWithText("不同 Android 版本和厂商的设置名称可能不同，请以设备上实际显示的选项为准。")
             .assertIsDisplayed()
     }
+
+    @Test fun backup_section_warns_that_the_file_contains_private_health_data() {
+        composeRule.onNodeWithText("设置").performClick()
+
+        composeRule.onNodeWithText(PRIVACY_WARNING).assertIsDisplayed()
+    }
 }

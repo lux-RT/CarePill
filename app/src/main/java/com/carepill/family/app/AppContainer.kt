@@ -7,6 +7,7 @@ import com.carepill.family.data.CarePillRepository
 import com.carepill.family.data.RoomCarePillRepository
 import com.carepill.family.data.local.CarePillDatabase
 import com.carepill.family.feature.settings.backup.BackupManager
+import com.carepill.family.feature.settings.backup.FileTempSnapshotStore
 import com.carepill.family.reminder.AlarmScheduler
 import com.carepill.family.reminder.AndroidAlarmScheduler
 import com.carepill.family.reminder.DefaultReminderCoordinator
@@ -43,6 +44,7 @@ class AppContainer(context: Context) {
             alarmScheduler,
             ReminderPresentationStopper { eventId -> ReminderService.stop(appContext, eventId) },
             operationGate = reminderOperationGate,
+            tempSnapshotStore = FileTempSnapshotStore(java.io.File(appContext.cacheDir, "restore-snapshots")),
         )
     }
 }
