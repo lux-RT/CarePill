@@ -149,5 +149,38 @@
 - Task 13: Ruling: accept all. Optional dosage/note remain valid; required names stay nonblank and global payload/count bounds provide resource limits. Enforce production-compatible status/cross-reference invariants and the UI-supported date range. Use injected app cache directory/temp-store, verify deletion, and surface a typed cleanup warning after committed restore. ViewModel rethrows cancellation and renders warning causes honestly. Settings shows health-data privacy text, export success/location display, and preview export time.
 - Task 13: fix round 5/5 started from `278cce7`; fresh final fix agent must resolve all remaining findings and obtain a clean re-review.
 - Task 13: fix round 5 implementation `a7b02c8` resolved all but one final-review Important boundary: the UTC timestamp cap excludes valid `2100-12-31` local reminders in negative-offset zones. Round 5 continues with a surgical bound correction and regression test; no other finding remains.
+- Task 13: round 5 boundary correction completed in `ca89685`; independent `/root/task13_boundary_review` returned Clean. Full Task 13 accepted with device-only Room/SAF runtime execution deferred.
+- Task 13: completed at `ca89685`.
+- Shared build note: final reviewer observed another stale generated duplicate resource under `app/build`; next implementer must run `./gradlew clean` before verification.
+- Task 14: started at base `ca89685`; implementer `/root/task14_reconciliation`; brief `task-14-brief.md`; report `task-14-report.md`.
+- Task 14: review found one Important duplicate-live-event issue: multiple unexpired RINGING rows for one reminder slot are all kept/rescheduled, reachable from restore, violating one-active-event-per-slot.
+- Task 14: Ruling: for each slot deterministically keep only the newest unexpired RINGING event (latest `lastAlertedAt`, then ID); transition other live duplicates to `UNABLE_TO_NOTIFY(SCHEDULING_ERROR)`, cancel their alarms/presentation, preserve history, and add RESTORE/repeated reconcile coverage.
+- Task 14: fix round 1/5 started from `f2176bc`; original implementer to fix, verify, report, and commit.
+- Task 14: fix round 1 completed in `6060d84`; scoped re-review `/root/task14_rereview` returned Clean.
+- Task 14: completed at `6060d84`.
+- Task 15: started at base `6060d84`; implementer `/root/task15_visual_a11y`; brief `task-15-brief.md`; report `task-15-report.md`.
+- Task 15: review found one Important missing repair CTA for `UNABLE_TO_NOTIFY`, and three Minor accessibility/coverage issues: normal statuses styled as errors, duplicate StatusLabel spoken semantics, and large-font/narrow coverage limited to Reminder.
+- Task 15: Ruling: accept all. Add reason-aware repair navigation from records (permission settings for permission causes, device help for device/scheduling causes). Add explicit success/warning/neutral/error status tones and single spoken label semantics. Expand 320dp/fontScale2 long-content instrumentation coverage across Home, Plan Editor, Records, Settings/onboarding including switches/dialogs/chips/month controls/repair action, with real image capture or layout assertions.
+- Task 15: fix round 1/5 started from `9fc8af1`; original implementer to fix, verify, report, and commit.
+- Task 15: fix round 1 completed in `ff76730`; scoped re-review resolved production findings but found one Minor evidence gap: large-font test uses a synthetic fixture rather than actual Home/Plan/Records/Settings screens.
+- Task 15: Ruling: replace/supplement the fixture with real screen composables and real ViewModels/fakes at 320dp/fontScale2, exercising requested controls/dialogs and capturing roots; no production behavior change unless a real layout defect is exposed.
+- Task 15: fix round 2/5 started from `ff76730`; original implementer to fix tests, verify, and commit.
+- Task 15: fix round 2 completed in `fbe0421`; actual-screen coverage landed, but re-review found one Minor interaction-evidence gap: named controls are asserted rather than clicked, and archive dialog is not captured after opening.
+- Task 15: Ruling: exercise pause switch, time removal/weekly control, records repair CTA, and capture the displayed archive dialog using real screen fakes; no production changes.
+- Task 15: fix round 3/5 started from `fbe0421`; original implementer to finish tests and commit.
+- Task 15: fix round 3 completed in `5ba6500`; scoped re-review `/root/task15_rereview3` returned Clean.
+- Task 15: completed at `5ba6500`.
+- Task 16: started at base `5ba6500`; implementer `/root/task16_release`; brief `task-16-brief.md`; report `task-16-report.md`.
+- Task 16: review found one Important release-blocking mismatch: shell preflight uses first duplicate property while Gradle uses last, so guard can inspect one keystore and sign with another.
+- Task 16: Ruling: remove independent shell value parsing; make Gradle the single authoritative parser/validator and reject duplicate, malformed, unknown, missing, blank properties and missing keystore without printing secrets. Script only checks config presence, invokes build, verifies signature, then hashes. Document exact behavior and test duplicate rejection.
+- Task 16: fix round 1/5 started from `49e955c`; original implementer to fix, verify, report, and commit.
+- Task 16: fix round 1 completed in `d2c1a03`; scoped re-review `/root/task16_rereview` returned Clean.
+- Task 16: completed at `d2c1a03`.
+- Task 17: started at base `d2c1a03`; implementer `/root/task17_acceptance`; brief `task-17-brief.md`; report/evidence `docs/ACCEPTANCE.md` and `docs/TEST-MATRIX.md`.
+- Task 17: acceptance repair resolved 14 initial connected-test failures with a debug-only non-exported test activity/start-destination seam and focused fixture/semantic fixes; focused groups passed 5/5 and 10/10, then `connectedDebugAndroidTest` passed 40/40 on `Medium_Phone_API_36.1` (API 36).
+- Task 17: final `check-release.sh` passed; signed `dist/CarePill-1.0.0.apk` SHA-256 `d47edc2d661fa49a9615889bb20ccf20f788e6093054b09b50a45548b35df67c`, certificate SHA-256 `35f628a5504d066eb63852e23b466b01d43b8c0a30083adfeb85126e3fe5c3a1`; installed final Release was pulled and byte-compared. Temporary Alice emulator data was later removed by the debug test runner, so no uninstall/reinstall or backup-restore preservation claim is made.
+- Task 16: fix round 1 implementation completed with strict Gradle-owned keystore parsing, guard simplification, release documentation, and temporary invalid/valid fixture verification; report `task-16-report.md`.
 - Task 13: fix round 5 completed pending final scoped review: optional text and full production status invariants, private snapshot cleanup warnings, cancellation-safe settings handling, export/preview privacy information, picker-aligned dates, and focused regression coverage landed. Full clean test/lint/debug/release verification passed; Android tests compiled without an attached device.
 - Task 13: final scoped correction completed: timestamp validation now accepts all nonnegative Instants so supported local `2100-12-31` reminders survive every ZoneId offset; plan dates remain bounded to 1900-2100. Los Angeles boundary and post-range rejection coverage passed with the full JVM unit suite.
+- Task 17: independent final review of `4931fa1..1b9ed48` returned Clean; release manifest/APK exclude the debug-only non-exported test activity, permission onboarding remains authoritative, and acceptance evidence is internally consistent.
+- Task 17: completed at `1b9ed48` pending branch integration choice.
