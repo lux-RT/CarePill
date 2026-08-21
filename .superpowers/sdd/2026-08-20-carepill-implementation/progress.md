@@ -1,0 +1,134 @@
+# SDD ledger — plan: docs/superpowers/plans/2026-08-20-carepill-implementation.md
+
+- Spec: `docs/superpowers/specs/2026-08-20-carepill-design.md`
+- Feature branch: `feature/carepill-android`
+- Merge base: `87afaa4`
+- Baseline: clean worktree; no Android build files or tests existed before Task 1.
+
+## Preflight: per-task internal consistency
+
+| Task | Tests vs implementation | Files vs later use | Finding |
+|---|---|---|---|
+| 1 | BuildConfig test follows enabled BuildConfig; SDK pins have shell assertion | Build shell feeds every later task | Clean |
+| 2 | Validation and schedule tests match model/calculator signatures | Models feed Tasks 3-14 | Clean; fixture helpers belong in the named test files |
+| 3 | In-memory Room test matches entities/DAO transactions | Schema feeds repository and backup | Clean |
+| 4 | State tests match DoseAction, CoordinatorEffect, Transition | Repository/state feed coordinator and features | Clean |
+| 5 | Fake scheduler tests match coordinator interface | Coordinator feeds alarms, home, reminder UI, recovery | Clean |
+| 6 | PendingIntent and permission tests match Android adapters | Android reminder files are extended by Tasks 10 and 14 | Clean |
+| 7 | Navigation test matches placeholder destinations and container | CarePillApp is replaced incrementally by feature tasks | Clean |
+| 8 | ViewModel/UI tests match approved dynamic weekly form | Editor and member operations feed home/settings | Clean |
+| 9 | Sorting/pause tests match home contract | Home warning consumes Task 6 permission health | Clean |
+| 10 | Timeout/idempotency tests match reminder UI contract | Extends Task 6 service/manifest without changing timing ownership | Clean |
+| 11 | Statistics tests match status semantics | Records depend on Task 4 snapshots/state | Clean |
+| 12 | Permission-step test matches staged onboarding | Extends member/settings created earlier | Clean |
+| 13 | Codec/atomicity tests match versioned overwrite restore | Extends settings and Room; reconciles via Task 5 | Clean |
+| 14 | Overdue tests match approved 30-minute device-off rules | Extends receiver/coordinator from Tasks 5-6 | Clean |
+| 15 | Accessibility test matches approved visual constraints | Changes presentation only across completed screens | Clean |
+| 16 | Release guard fails safely before secrets exist | Uses completed app and writes docs/scripts only | Clean |
+| 17 | Acceptance scenarios cover the signed artifact | No production edit without a reproducing test | Clean |
+
+## Preflight: shared files and interfaces
+
+| Producer task | Consumer task | Shared surface | Finding |
+|---|---|---|---|
+| 1 | 7 | Application, MainActivity, theme, manifest | Clean |
+| 1 | 16 | Gradle signing configuration and `.gitignore` | Clean |
+| 2 | 3 | Enums, dates, plan/event models | Clean |
+| 2 | 4 | DoseEvent, MedicationPlan, validation types | Clean |
+| 2 | 5 | ScheduleCalculator | Clean |
+| 3 | 4 | DAOs, entities, database | Clean |
+| 3 | 13 | Database tables and exported data | Clean |
+| 4 | 5 | CarePillRepository and ReminderStateMachine | Clean |
+| 4 | 11 | Dose statuses and manual correction | Clean |
+| 5 | 6 | AlarmScheduler, ReminderCoordinator | Clean |
+| 5 | 9 | Pause/resume and next occurrence | Clean |
+| 5 | 10 | Apply taken/snooze/expiry actions | Clean |
+| 5 | 14 | Reconcile-all and causes | Clean |
+| 6 | 10 | Reminder service, notification actions, manifest | Clean |
+| 6 | 12 | PermissionSnapshot and settings intents | Clean; full-screen absence is notification fallback, not blocking |
+| 6 | 14 | SystemEventReceiver | Clean |
+| 7 | 8 | Plan editor navigation | Clean |
+| 7 | 9 | Home destination | Clean |
+| 7 | 11 | Records destination | Clean |
+| 7 | 12 | Settings destination | Clean |
+| 8 | 12 | MemberEditor and member archive contract | Clean |
+| 9 | 11 | CarePillApp bottom navigation | Clean |
+| 11 | 12 | CarePillApp bottom navigation | Clean |
+| 12 | 13 | SettingsViewModel and SettingsScreen | Clean |
+| 8-13 | 15 | All completed feature screens and theme | Clean |
+| 16 | 17 | Signed APK process and test matrix | Clean |
+
+## Task execution
+
+- Task 1: started at base `87afaa4990f57caa5c62bd69c9e05ef3392d75d0`; implementer `/root/task1_bootstrap`; brief `task-1-brief.md`; report `task-1-report.md`.
+- Task 1: review found two Important issues: Lifecycle was pinned without direct dependencies, and the RED run did not discover/compile `ProjectConfigTest`.
+- Task 1: Ruling: Lifecycle 2.11.0 conflicts with the product-mandated `compileSdk = 36`; pin and add Lifecycle 2.9.4 explicitly because the currently compatible dependency graph resolves it. If this is wrong, later lifecycle APIs may require adjustment or an SDK migration.
+- Task 1: fix round 1/5 started from `e195624`; original implementer to amend the plan/catalog/dependencies, capture honest retroactive focused RED evidence, rerun verification, append the report, and commit.
+- Task 1: fix round 1 completed in `a392b91`; scoped re-review `/root/task1_rereview` returned Clean, both Important findings resolved, fix scope clean.
+- Task 1: completed at `a392b91`.
+- Task 2: started at base `a392b91`; implementer `/root/task2_models`; brief `task-2-brief.md`; report `task-2-report.md`.
+- Task 2: review found one Important issue: the 370-day scan begins at `after`, so a valid plan starting more than 369 days later incorrectly returns null.
+- Task 2: Ruling: future start dates are unrestricted by the product design; begin candidate scanning at the later of the local `after` date and `plan.startDate`, retain the bounded 370-day scan for recurrence lookup, and add a regression test.
+- Task 2: fix round 1/5 started from `51aa0ad`; original implementer to add RED/GREEN regression evidence, append the report, verify, and commit.
+- Task 2: fix round 1 completed in `1e0785f`; scoped re-review `/root/task2_rereview` returned Clean, future-start regression resolved with real RED/GREEN evidence and no scoped regressions.
+- Task 2: completed at `1e0785f`.
+- Task 3: started at base `1e0785f`; implementer `/root/task3_room`; brief `task-3-brief.md`; report `task-3-report.md`.
+- Task 3: review found one Important issue: exported Room schemas are not included in the `androidTest` assets, so `MigrationTestHelper` would fail with a missing v1 JSON at runtime.
+- Task 3: Ruling: add `app/schemas` to the androidTest assets source set and verify the packaged test APK contains the exact database schema asset; no broader build changes.
+- Task 3: fix round 1/5 started from `163c233`; original implementer to add a packaging regression check, append the report, verify, and commit.
+- Task 3: fix round 1 completed in `7bff0a0`; scoped re-review `/root/task3_rereview` returned Clean and verified the APK schema asset byte-for-byte. On-device instrumentation remains deferred because no device/emulator is connected.
+- Task 3: completed at `7bff0a0`.
+- Shared build note: scoped re-review observed stale duplicate generated dex archives in `app/build`; next implementer should run a standard Gradle clean before verification. This is generated-state contamination, not a source finding.
+- Task 4: started at base `7bff0a0`; implementer `/root/task4_repository`; brief `task-4-brief.md`; report `task-4-report.md`.
+- Task 4: review found three Important issues: repository instrumentation expectation violates strict-after semantics; plan-time replacement can leave obsolete pending events; Task 5 cannot access stable reminder-time IDs. One Minor noted that `observeHome(now, ...)` captures time once.
+- Task 4: Ruling: accept all Important findings. Extend the shared repository surface minimally with stable reminder-time identity and an explicit transactional pending-event replacement/retirement path so Task 5 can cancel old alarms then persist exactly one new future event per stored reminder time without duplicates. Correct the instrumentation expectation and add edit/reconcile-oriented integration coverage. Defer the Minor home-clock refresh to Task 9, whose ViewModel must re-query using a ticker; the Task 4 contract intentionally receives `now`.
+- Task 4: fix round 1/5 started from `4692118`; original implementer to update shared interfaces/tests, append the report, verify, and commit.
+- Task 4: fix round 1 completed in `90b9dbc`; scoped re-review `/root/task4_rereview` returned Clean. Stable reminder slots, transactional pending replacement, strict-after test correction, history preservation, and repeat-replacement coverage are accepted.
+- Task 4: completed at `90b9dbc`.
+- Task 5: started at base `90b9dbc`; implementer `/root/task5_coordinator`; brief `task-5-brief.md`; report `task-5-report.md`.
+- Task 5: review `/root/task5_review` returned Clean with no findings; 12 coordinator tests independently passed.
+- Task 5: completed at `ff75e47`.
+- Task 6: started at base `ff75e47`; implementer `/root/task6_android_alarm`; brief `task-6-brief.md`; report `task-6-report.md`.
+- Task 6: review found one Critical and five Important issues: concurrent TAKE/EXPIRE lost-update race; stale ALERT can start false presentation; singleton service/constant notification ID breaks simultaneous reminders; async receiver lacks wake-lock handoff; pre-33 disabled notifications are misreported; MediaPlayer failure paths can leak or call invalid states. Minor test gaps cover these paths.
+- Task 6: Ruling: accept all findings. Serialize action transitions per event in the application-owned coordinator, return an accepted transition/presentation result so stale/final ALERT cannot present, implement per-event notification/service ownership with service lifetime tied to the active set, add bounded receiver-to-service wake-lock handoff, check NotificationManager/channel state on all supported APIs, and make MediaPlayer allocation/release failure-safe. Add deterministic tests/seams; no Task 10 UI or Task 14 overdue policy expansion.
+- Task 6: fix round 1/5 started from `98011e0`; original implementer to fix, append report, verify, and commit.
+- Task 6: fix round 1 completed in `33c2f53`; scoped re-review resolved the original Critical and most Important findings but found one new Important stale-stop FGS promotion race and one Minor unbounded event mutex map.
+- Task 6: Ruling: accept both. A stale stop action must never create an unpromoted foreground service; gate no-op actions and make the service's empty-owner stop path self-terminating while satisfying foreground-start requirements. Replace the unbounded per-event lock map with a bounded strategy that still prevents same-event races without globally serializing all events.
+- Task 6: fix round 2/5 started from `33c2f53`; original implementer to add regression coverage, append report, verify, and commit.
+- Task 6: fix round 2 completed in `a92129a`; scoped re-review `/root/task6_rereview2` returned Clean. Stale-stop FGS lifecycle and bounded lock strategy are accepted.
+- Task 6: completed at `a92129a`.
+- Task 7: started at base `a92129a`; implementer `/root/task7_navigation`; brief `task-7-brief.md`; report `task-7-report.md`.
+- Task 7: review `/root/task7_review` returned Clean; single container and navigation shell accepted.
+- Task 7: completed at `5b78ee0`.
+- Task 8: started at base `5b78ee0`; implementer `/root/task8_plan_editor`; brief `task-8-brief.md`; report `task-8-report.md`.
+- Task 8: review found three Important issues (archive plan leaves alarms; new-plan retry duplicates after reconcile failure; member archive leaves active plans/reminders) and two Minor issues (async edit load overwrites user changes; invalid validation normalizes raw input).
+- Task 8: Ruling: accept all. Plan archive must reconcile after persistence. New-plan retry must retain the first persisted ID before reconciliation. Member archive repository semantics must transactionally archive the member and active plans and retire replaceable pending events while preserving history; Task 12 will additionally cancel OS alarms/presentation using the affected plan IDs. Protect edit load with explicit loading/dirty behavior and keep raw fields unchanged on validation failure.
+- Task 8: fix round 1/5 started from `de91051`; original implementer to add regression tests, append/report, verify, and commit.
+- Task 8: fix round 1 completed in `26f2cb7`; scoped re-review `/root/task8_rereview` returned Clean.
+- Task 8: completed at `26f2cb7`.
+- Task 9: started at base `26f2cb7`; implementer `/root/task9_home`; brief `task-9-brief.md`; report `task-9-report.md`. Includes the Task 4 deferred home-clock ticker ruling.
+- Task 9: review found three Important issues (null-occurrence hero, generic instead of reason-specific permission settings, stale captured timezone) and one Minor disabled-switch click-through to editor.
+- Task 9: Ruling: accept all. Hero uses first non-null occurrence; permission CTA routes by current reason with safe fallback; zone is dynamically refreshed and shared with formatting; card edit is disabled/guarded during pause operations. Add deterministic tests.
+- Task 9: fix round 1/5 started from `6f6cd37`; original implementer to fix, report, verify, and commit.
+- Task 9: fix round 1 completed in `3d0d6a9`; scoped re-review `/root/task9_rereview` returned Clean.
+- Task 9: completed at `3d0d6a9`.
+- Task 10: started at base `3d0d6a9`; implementer `/root/task10_reminder_ui`; brief `task-10-brief.md`; report `task-10-report.md`.
+- Task 10: review found two Important issues (API 26 lock-screen flags absent; single latest close signal loses simultaneous-event closes) and three Minor issues (timeout/action race may not stop service; configuration-change finish effect can be lost; snooze copy missing spaces).
+- Task 10: Ruling: accept all. Add API26 flags; make close signals durable per event until acknowledged; make accepted actions stop presentation independently of Activity finish timing; expose retained finished state for recreated Activity; use approved spaced labels. Add interleaving/race tests.
+- Task 10: fix round 1/5 started from `ed4f4a8`; original implementer to fix, report, verify, and commit.
+- Task 10: fix round 1 completed in `e6aa979`; scoped re-review resolved requested items but found one new Minor duplicate `finish()` on later state updates after `isFinished=true`.
+- Task 10: Ruling: accept. Observe only distinct `isFinished` changes or add an Activity-local one-shot guard; retain recreation behavior.
+- Task 10: fix round 2/5 started from `e6aa979`; original implementer to add focused coverage, verify, and commit.
+- Task 10: fix round 2 completed in `f350bff`; scoped re-review `/root/task10_rereview2` returned Clean.
+- Task 10: completed at `f350bff`.
+- Task 11: started at base `f350bff`; implementer `/root/task11_records`; brief `task-11-brief.md`; report `task-11-report.md`.
+- Task 11: review found one Important stale production timezone default and one Minor stuck correction dialog if the event changes/disappears.
+- Task 11: Ruling: accept both. Production defaults dynamically call `ZoneId.systemDefault()`; invalidated correction targets clear the dialog and operation state. Add tests.
+- Task 11: fix round 1/5 started from `5552ed4`; original implementer to fix, verify, report, and commit.
+- Task 11: fix round 1 completed in `3a310dc`; scoped re-review `/root/task11_rereview` returned Clean.
+- Task 11: completed at `3a310dc`.
+- Task 12: started at base `3a310dc`; implementer `/root/task12_settings`; brief `task-12-brief.md`; report `task-12-report.md`.
+- Task 12: fix round 1 started at base `c995cc3`; accepted ruling: finalize RINGING member events as `PAUSED_TODAY` while stopping presentation, restore active alarms after pre-commit archive failures, expose post-commit rebuild warnings, and route first launch through staged permission onboarding when any capability is missing.
+- Task 12: review found two Important archive issues (RINGING presentation/expiry can persist forever; partial failure after cancellations leaves active plans unscheduled) and one Minor missing first-launch onboarding route.
+- Task 12: Ruling: accept all. `stopPlan` must cancel alarms, close matching service/activity, and finalize a RINGING event as non-missed paused/cancelled history through the state machine; application wiring injects the Android presentation stopper. Archive failure before Room commit must best-effort `reconcileAll` to restore active reminders. After commit, reconcile remaining plans and report partial rebuild separately. App start routes to staged onboarding whenever required capabilities are missing, before Home, with completion navigation and existing direct-setting fallbacks.
+- Task 12: fix round 1/5 started from `c995cc3`; original implementer to add tests, verify, report, and commit.

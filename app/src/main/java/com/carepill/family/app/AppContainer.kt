@@ -11,6 +11,8 @@ import com.carepill.family.reminder.AndroidAlarmScheduler
 import com.carepill.family.reminder.DefaultReminderCoordinator
 import com.carepill.family.reminder.NotificationController
 import com.carepill.family.reminder.ReminderCoordinator
+import com.carepill.family.reminder.ReminderPresentationStopper
+import com.carepill.family.reminder.ReminderService
 
 /** The single owner of application-scoped data and reminder dependencies. */
 class AppContainer(context: Context) {
@@ -26,6 +28,7 @@ class AppContainer(context: Context) {
             DefaultScheduleCalculator(),
             DefaultReminderStateMachine(),
             alarmScheduler,
+            ReminderPresentationStopper { eventId -> ReminderService.stop(appContext, eventId) },
         )
     }
 }

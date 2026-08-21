@@ -240,6 +240,28 @@ class ReminderCoordinatorTest {
     }
 
     @Test
+    fun stop_plan_cancels_ringing_alarms_marks_event_paused_and_stops_presentation() = runTest {
+        val repo = FakeRepository(plan())
+        repo.events += event(id = 40, status = DoseStatus.RINGING, reminderTimeId = 11)
+        val scheduler = FakeScheduler()
+        val stopped = mutableListOf<Long>()
+        val coordinator = DefaultReminderCoordinator(
+            repo,
+            DefaultScheduleCalculator(),
+            DefaultReminderStateMachine(),
+            scheduler,
+            ReminderPresentationStopper { stopped += it },
+        )
+
+        coordinator.stopPlan(3, now)
+
+        assertEquals(DoseStatus.PAUSED_TODAY, repo.events.single().status)
+        assertEquals(listOf(40L), scheduler.cancelledAlerts)
+        assertEquals(listOf(40L), scheduler.cancelledExpiries)
+        assertEquals(listOf(40L), stopped)
+    }
+
+    @Test
     fun reconcile_all_uses_active_plans_in_id_order() = runTest {
         val first = plan(id = 8, times = listOf(LocalTime.of(9, 0)))
         val second = plan(id = 3, times = listOf(LocalTime.of(8, 0)))

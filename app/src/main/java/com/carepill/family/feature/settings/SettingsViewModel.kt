@@ -70,7 +70,7 @@ class SettingsViewModel(
     }
 
     fun showArchiveConfirmation(memberId: Long) {
-        if (!_state.value.isArchiving) _state.update { it.copy(archiveMemberId = memberId, errorMessage = null) }
+        if (!_state.value.isArchiving) _state.update { it.copy(archiveMemberId = memberId, errorMessage = null, archiveWarning = null) }
     }
 
     fun dismissArchiveConfirmation() {
@@ -86,16 +86,34 @@ class SettingsViewModel(
 
     fun archiveMember(memberId: Long) {
         if (_state.value.isArchiving) return
-        _state.update { it.copy(isArchiving = true, archiveMemberId = null, errorMessage = null) }
+        _state.update { it.copy(isArchiving = true, archiveMemberId = null, errorMessage = null, archiveWarning = null) }
         viewModelScope.launch {
+            var committed = false
             try {
                 // Capture ids while members/plans are still active. stopPlan cancels both alert and expiry.
                 repository.activePlanIdsForMember(memberId).forEach { coordinator.stopPlan(it) }
                 repository.archiveMember(memberId, Instant.now(clock))
-                coordinator.reconcileAll(Instant.now(clock), clock.zone, ReconcileCause.PLAN_CHANGED)
-                _state.update { it.copy(isArchiving = false) }
+                committed = true
+                try {
+                    coordinator.reconcileAll(Instant.now(clock), ZoneId.systemDefault(), ReconcileCause.PLAN_CHANGED)
+                    _state.update { it.copy(isArchiving = false) }
+                } catch (error: Throwable) {
+                    _state.update {
+                        it.copy(
+                            isArchiving = false,
+                            archiveWarning = "成员已归档，但剩余提醒重建失败。请检查提醒权限后重试。",
+                            errorMessage = error.message ?: "剩余提醒重建失败",
+                        )
+                    }
+                }
                 _effects.emit(SettingsEffect.ArchiveCompleted)
             } catch (error: Throwable) {
+                if (!committed) {
+                    // The archive transaction did not commit; restore active registrations best-effort.
+                    runCatching {
+                        coordinator.reconcileAll(Instant.now(clock), ZoneId.systemDefault(), ReconcileCause.PLAN_CHANGED)
+                    }
+                }
                 _state.update {
                     it.copy(isArchiving = false, errorMessage = error.message ?: "无法归档成员")
                 }

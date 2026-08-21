@@ -95,7 +95,32 @@ class SettingsViewModelTest {
         viewModel.archiveMember(7L)
         runCurrent()
         assertTrue(viewModel.state.value.errorMessage!!.contains("alarm unavailable"))
-        assertTrue(repository.order.isEmpty())
+        assertEquals(listOf("reconcile"), repository.order)
+        assertEquals(1, coordinator.reconcileCalls)
+    }
+
+    @Test fun repository_archive_failure_restores_active_reminders_and_keeps_original_error() = runTest {
+        repository.activePlanIds = listOf(11L)
+        repository.archiveError = IllegalStateException("archive failed")
+        val viewModel = viewModel()
+        viewModel.archiveMember(7L)
+        runCurrent()
+
+        assertEquals(1, coordinator.reconcileCalls)
+        assertEquals("archive failed", viewModel.state.value.errorMessage)
+        assertEquals(null, viewModel.state.value.archiveWarning)
+    }
+
+    @Test fun post_commit_reconcile_failure_reports_archived_warning_without_rollback() = runTest {
+        repository.activePlanIds = listOf(11L)
+        coordinator.reconcileError = IllegalStateException("permission missing")
+        val viewModel = viewModel()
+        viewModel.archiveMember(7L)
+        runCurrent()
+
+        assertEquals(listOf("stop:11", "archive:7"), repository.order)
+        assertTrue(viewModel.state.value.archiveWarning!!.contains("成员已归档"))
+        assertTrue(viewModel.state.value.errorMessage!!.contains("permission missing"))
     }
 
     private fun viewModel(snapshot: () -> PermissionSnapshot = { PermissionSnapshot(false, false, false) }) =
@@ -104,6 +129,8 @@ class SettingsViewModelTest {
     private class FakeCoordinator : ReminderCoordinator {
         val stoppedPlans = mutableListOf<Long>()
         var stopError: Throwable? = null
+        var reconcileError: Throwable? = null
+        var reconcileCalls = 0
         var onStop: (Long) -> Unit = {}
         var onReconcile: () -> Unit = {}
         override suspend fun stopPlan(planId: Long) {
@@ -115,13 +142,18 @@ class SettingsViewModelTest {
         override suspend fun apply(eventId: Long, action: DoseAction, now: Instant, zoneId: ZoneId): ApplyResult = ApplyResult.Missing
         override suspend fun pauseToday(planId: Long, date: LocalDate, now: Instant, zoneId: ZoneId) = Unit
         override suspend fun resumeToday(planId: Long, now: Instant, zoneId: ZoneId) = Unit
-        override suspend fun reconcileAll(now: Instant, zoneId: ZoneId, cause: ReconcileCause) { onReconcile() }
+        override suspend fun reconcileAll(now: Instant, zoneId: ZoneId, cause: ReconcileCause) {
+            reconcileCalls++
+            reconcileError?.let { throw it }
+            onReconcile()
+        }
     }
 
     private class FakeRepository : CarePillRepository {
         val members = MutableStateFlow(listOf(Member(7L, "爸爸")))
         val order = mutableListOf<String>()
         var activePlanIds = emptyList<Long>()
+        var archiveError: Throwable? = null
         override fun observeHome(now: Instant, zoneId: ZoneId): Flow<List<HomePlan>> = emptyFlow()
         override fun observeRecords(range: InstantRange, memberId: Long?): Flow<List<DoseEvent>> = emptyFlow()
         override suspend fun savePlan(planId: Long?, draft: PlanDraft): Long = 1L
@@ -136,6 +168,9 @@ class SettingsViewModelTest {
         override suspend fun replacePendingEvents(planId: Long, events: List<DoseEvent>): List<DoseEvent> = emptyList()
         override fun observeMembers(): Flow<List<Member>> = members
         override suspend fun activePlanIdsForMember(id: Long): List<Long> = activePlanIds
-        override suspend fun archiveMember(id: Long, at: Instant) { order += "archive:$id" }
+        override suspend fun archiveMember(id: Long, at: Instant) {
+            archiveError?.let { throw it }
+            order += "archive:$id"
+        }
     }
 }

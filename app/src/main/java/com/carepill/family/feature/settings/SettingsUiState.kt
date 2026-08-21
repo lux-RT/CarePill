@@ -24,4 +24,5 @@ data class SettingsUiState(
     val isArchiving: Boolean = false,
     val archiveMemberId: Long? = null,
     val errorMessage: String? = null,
+    val archiveWarning: String? = null,
 )

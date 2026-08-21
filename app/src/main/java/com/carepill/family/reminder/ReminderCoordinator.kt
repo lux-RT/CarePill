@@ -26,7 +26,8 @@ enum class ReconcileCause {
 
 interface ReminderCoordinator {
     /** Cancel every OS registration for a plan before its repository row is retired. */
-    suspend fun stopPlan(planId: Long) = Unit
+    suspend fun stopPlan(planId: Long) = stopPlan(planId, Instant.now())
+    suspend fun stopPlan(planId: Long, now: Instant) = Unit
     suspend fun reconcilePlan(planId: Long, now: Instant, zoneId: ZoneId)
     suspend fun apply(eventId: Long, action: DoseAction, now: Instant, zoneId: ZoneId): ApplyResult
     suspend fun pauseToday(planId: Long, date: LocalDate, now: Instant, zoneId: ZoneId)
@@ -62,12 +63,24 @@ class DefaultReminderCoordinator(
     private val calculator: ScheduleCalculator,
     private val stateMachine: ReminderStateMachine,
     private val scheduler: AlarmScheduler,
+    private val presentationStopper: ReminderPresentationStopper = ReminderPresentationStopper { },
 ) : ReminderCoordinator {
     private val eventActionLocks = Array(EVENT_LOCK_STRIPES) { Mutex() }
 
-    override suspend fun stopPlan(planId: Long) {
+    override suspend fun stopPlan(planId: Long, now: Instant) {
         repository.pendingEvents(planId)
-            .forEach { cancelAlarms(it) }
+            .forEach { event ->
+                when (event.status) {
+                    DoseStatus.RINGING -> {
+                        val transition = stateMachine.transition(event, DoseAction.PauseToday, now)
+                        cancelAlarms(event)
+                        presentationStopper.stop(event.id)
+                        if (transition.event != event) repository.saveEvent(transition.event)
+                    }
+                    DoseStatus.SCHEDULED, DoseStatus.SNOOZED -> cancelAlarms(event)
+                    else -> Unit
+                }
+            }
     }
     override suspend fun reconcilePlan(planId: Long, now: Instant, zoneId: ZoneId) {
         val pending = repository.pendingEvents(planId)

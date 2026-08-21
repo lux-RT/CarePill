@@ -1,5 +1,6 @@
 package com.carepill.family.app
 
+import com.carepill.family.reminder.PermissionSnapshot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -22,5 +23,17 @@ class DestinationTest {
         assertEquals("plan_editor?planId=42", Destination.PlanEditor(42L).route)
         assertFalse(Destination.Home.hidesBottomBar)
         assertTrue(Destination.PlanEditor().hidesBottomBar)
+    }
+
+    @Test
+    fun missing_permission_starts_staged_onboarding_before_home() {
+        assertEquals(Destination.PermissionOnboarding, startDestinationFor(PermissionSnapshot(false, true, true)))
+        assertEquals(Destination.PermissionOnboarding, startDestinationFor(PermissionSnapshot(true, false, true)))
+        assertEquals(Destination.PermissionOnboarding, startDestinationFor(PermissionSnapshot(true, true, false)))
+    }
+
+    @Test
+    fun healthy_permissions_start_at_home_without_onboarding() {
+        assertEquals(Destination.Home, startDestinationFor(PermissionSnapshot(true, true, true)))
     }
 }

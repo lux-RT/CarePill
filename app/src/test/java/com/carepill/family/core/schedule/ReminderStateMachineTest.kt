@@ -69,6 +69,22 @@ class ReminderStateMachineTest {
     }
 
     @Test
+    fun pause_today_converts_ringing_event_to_final_paused_history() {
+        val result = machine.transition(ringingEvent(lastAlertedAt = instant), DoseAction.PauseToday, instant)
+
+        assertEquals(DoseStatus.PAUSED_TODAY, result.event.status)
+        assertEquals(
+            listOf(
+                CoordinatorEffect.CancelAlert,
+                CoordinatorEffect.CancelExpiry,
+                CoordinatorEffect.StopPresentation,
+                CoordinatorEffect.EnsureNextOccurrence,
+            ),
+            result.effects,
+        )
+    }
+
+    @Test
     fun manual_record_only_changes_missed_event() {
         val missed = event(status = DoseStatus.MISSED, lastAlertedAt = instant)
 

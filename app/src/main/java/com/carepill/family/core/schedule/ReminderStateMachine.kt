@@ -76,7 +76,7 @@ class DefaultReminderStateMachine : ReminderStateMachine {
     }
 
     private fun pauseToday(event: DoseEvent): Transition {
-        if (event.status !in setOf(DoseStatus.SCHEDULED, DoseStatus.SNOOZED)) return unchanged(event)
+        if (event.status !in setOf(DoseStatus.SCHEDULED, DoseStatus.SNOOZED, DoseStatus.RINGING)) return unchanged(event)
         return finalTransition(event.copy(status = DoseStatus.PAUSED_TODAY, snoozedUntil = null))
     }
 

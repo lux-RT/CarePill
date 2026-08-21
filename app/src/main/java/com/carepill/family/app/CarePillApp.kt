@@ -35,6 +35,7 @@ import com.carepill.family.feature.plan.PlanEditorViewModel
 import com.carepill.family.feature.records.RecordsScreen
 import com.carepill.family.feature.records.RecordsViewModel
 import com.carepill.family.feature.settings.DeviceHelpScreen
+import com.carepill.family.feature.settings.PermissionOnboardingHost
 import com.carepill.family.feature.settings.SettingsScreen
 import com.carepill.family.feature.settings.SettingsViewModel
 
@@ -42,19 +43,22 @@ import com.carepill.family.feature.settings.SettingsViewModel
 fun CarePillApp(container: AppContainer) {
     // Keep the container in the composition boundary so feature screens can consume it later.
     remember(container) { container }
+    val context = LocalContext.current
     val navController = rememberNavController()
-    CarePillNavHost(navController, container)
+    val startDestination = remember(context) { startDestinationFor(PermissionSnapshot.from(context)).route }
+    CarePillNavHost(navController, container, startDestination)
 }
 
 @Composable
-private fun CarePillNavHost(navController: NavHostController, container: AppContainer) {
+private fun CarePillNavHost(navController: NavHostController, container: AppContainer, startDestination: String) {
     val context = LocalContext.current
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val bottomDestinations = remember {
         listOf(Destination.Home, Destination.Records, Destination.Settings)
     }
-    val hideBottomBar = currentRoute?.startsWith("plan_editor") == true || currentRoute == Destination.DeviceHelp.route
+    val hideBottomBar = currentRoute?.startsWith("plan_editor") == true ||
+        currentRoute == Destination.DeviceHelp.route || currentRoute == Destination.PermissionOnboarding.route
 
     Scaffold(
         bottomBar = {
@@ -87,7 +91,7 @@ private fun CarePillNavHost(navController: NavHostController, container: AppCont
     ) { innerPadding ->
         NavHost(
             navController = navController,
-            startDestination = Destination.Home.route,
+            startDestination = startDestination,
             modifier = Modifier.padding(innerPadding),
         ) {
             composable(Destination.Home.route) {
@@ -142,6 +146,30 @@ private fun CarePillNavHost(navController: NavHostController, container: AppCont
                     onHelpClick = { navController.navigate(Destination.DeviceHelp.route) },
                     onPermissionSettings = { reason ->
                         HomePermissionSettings.open(context, reason)
+                    },
+                )
+            }
+            composable(Destination.PermissionOnboarding.route) {
+                val onboardingViewModel: SettingsViewModel = viewModel(
+                    key = "permission-onboarding",
+                    factory = object : ViewModelProvider.Factory {
+                        @Suppress("UNCHECKED_CAST")
+                        override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T =
+                            SettingsViewModel(
+                                repository = container.repository,
+                                coordinator = container.reminderCoordinator,
+                                permissionSnapshotProvider = { PermissionSnapshot.from(context) },
+                            ) as T
+                    },
+                )
+                PermissionOnboardingHost(
+                    viewModel = onboardingViewModel,
+                    onPermissionSettings = { reason -> HomePermissionSettings.open(context, reason) },
+                    onCompleted = {
+                        navController.navigate(Destination.Home.route) {
+                            popUpTo(Destination.PermissionOnboarding.route) { inclusive = true }
+                            launchSingleTop = true
+                        }
                     },
                 )
             }

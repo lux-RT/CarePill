@@ -1,5 +1,7 @@
 package com.carepill.family.app
 
+import com.carepill.family.reminder.PermissionSnapshot
+
 sealed interface Destination {
     val route: String
     val label: String
@@ -29,6 +31,12 @@ sealed interface Destination {
         override val hidesBottomBar = true
     }
 
+    data object PermissionOnboarding : Destination {
+        override val route = "permission_onboarding"
+        override val label = "提醒权限引导"
+        override val hidesBottomBar = true
+    }
+
     data class PlanEditor(val planId: Long? = null) : Destination {
         override val route = planId?.let { "plan_editor?planId=$it" } ?: "plan_editor"
         override val label = "编辑计划"
@@ -39,3 +47,10 @@ sealed interface Destination {
         }
     }
 }
+
+fun startDestinationFor(snapshot: PermissionSnapshot): Destination =
+    if (snapshot.notifications && snapshot.exactAlarms && snapshot.fullScreen) {
+        Destination.Home
+    } else {
+        Destination.PermissionOnboarding
+    }

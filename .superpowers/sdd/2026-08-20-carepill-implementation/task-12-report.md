@@ -25,3 +25,17 @@ Implemented settings, staged permission onboarding, device help, member manageme
 - manifest INTERNET check — PASS
 
 Warnings are pre-existing/deprecation warnings and Compose test API deprecations; lint exits successfully.
+
+## Fix round 1
+
+- `ReminderStateMachine` now permits `PauseToday` for RINGING events, producing final `PAUSED_TODAY` history. Coordinator `stopPlan` cancels alert and expiry registrations, persists that final transition, and calls the existing injected `ReminderPresentationStopper`; `AppContainer` wires this to `ReminderService.stop`.
+- Settings archive tracks the transaction boundary. Stop/archive failures trigger best-effort `reconcileAll` with `ZoneId.systemDefault()` while retaining the original error. After a committed archive, a reconcile failure produces an actionable non-rollback warning instead of pretending the member was restored.
+- Added `permission_onboarding` as the first-launch route whenever any permission is missing. The reusable permission host handles staged actions, runtime notification request, lifecycle resume refresh, and navigates to Home only after the snapshot is complete. Healthy installs start directly at Home and the onboarding route hides the bottom bar.
+
+### Fix verification
+
+- `./gradlew testDebugUnitTest --tests '*SettingsViewModelTest' --tests '*ReminderStateMachineTest' --tests '*ReminderCoordinatorTest'` — PASS
+- `./gradlew testDebugUnitTest compileDebugAndroidTestKotlin` — PASS
+- `./gradlew clean testDebugUnitTest lintDebug assembleDebug assembleRelease compileDebugAndroidTestKotlin --offline` — PASS
+- `./gradlew connectedDebugAndroidTest --offline` — BLOCKED: no connected devices
+- `git diff --check` and manifest INTERNET check — PASS
